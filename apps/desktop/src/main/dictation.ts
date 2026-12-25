@@ -23,9 +23,8 @@ export interface DictationLabels {
   readonly nothingHeard: string;
   readonly noMicrophone: string;
   readonly noModel: string;
-  /** A key or a click came with one key alone; `cancelledKept`: kept in Dictées. */
-  readonly cancelled: string;
-  readonly cancelledKept: string;
+  /** « Gardée dans Dictées »: the text could not be pasted in time; the dictation is kept there. */
+  readonly kept: string;
   /** « 10 min max »: the longest dictation was reached. */
   readonly limit: string;
   /** « Nettoyage »: the text is cleaned before the paste (ADR 064). */
@@ -37,7 +36,8 @@ export interface DictationLabels {
 /** What main tells core, through its own oRPC client. */
 export interface DictationCore {
   start(id: string): void;
-  stop(id: string): void;
+  /** `spoiled`: another key or a click came with the key alone. */
+  stop(id: string, spoiled: boolean): void;
   cancel(id: string, reason: DictationCancelReason): void;
   delivered(
     id: string,
@@ -158,7 +158,7 @@ export function createDictation(options: DictationOptions): Dictation {
         return;
       case "stop":
         if (recording === event.id) recording = null;
-        core.stop(event.id);
+        core.stop(event.id, event.spoiled);
         return;
       case "cancel":
         if (recording === event.id) recording = null;
@@ -270,7 +270,6 @@ export function createDictation(options: DictationOptions): Dictation {
                 : message.text === undefined || message.text === ""
                   ? null
                   : message.text.slice(-2_000),
-            speechHeard: message.phase === "recording" && message.speechHeard === true,
           });
           return;
         case "flash": {
@@ -281,8 +280,7 @@ export function createDictation(options: DictationOptions): Dictation {
             "no-model": labels.noModel,
             limit: labels.limit,
             error: labels.error,
-            cancelled: labels.cancelled,
-            "cancelled-kept": labels.cancelledKept,
+            kept: labels.kept,
             raw: labels.raw,
           }[message.flash];
           send({

@@ -16,6 +16,10 @@ made during a pause kept, cancelled ones kept and marked, one row per
 dictation in the history (« Kept during a pause », below). Amended again
 2026-12-10 by ADR 064: the text may be cleaned before its paste, on request;
 the transcript stays what was said, what was pasted is kept beside it.
+Amended 2026-12-25: a dictation is never lost to a late helper or a failing
+engine, its path runs at the user's priority while it lasts, only ⎋ held
+cancels one under way, and « Copier » follows every text of Dictées
+(« Never lost, at once », below).
 
 ## Context
 
@@ -180,13 +184,10 @@ click:
   `CGRequestListenEventAccess` when the user picks such a key; an app
   trusted for Accessibility passes too. A press counts only when that key
   alone is down and no other key comes before its release (a chord such as
-  ⌥A is typing, not a dictation). Once it records, a click before the
-  release cancels it too, unless it recorded 2 s at least
-  (`DictationGesture.clickKeeps`) and speech was heard (core says so in
-  each `indicator`, `speechHeard`, from the helper's energy gate): a click
-  into the field the text goes to, mid-sentence, then ends it as a clean
-  release does. A key or another modifier always cancels (a shortcut,
-  Fn+←), however long (Téo, 0.19.0: 19 s said, then lost to a click).
+  ⌥A is typing, not a dictation). Once it records, only ⎋ held cancels it:
+  a key, a click or another modifier before the release, and the release
+  ends it and pastes; one in which the helper heard nothing ends in silence
+  (« Never lost, at once », below, which replaced the click's 2 s rule).
   Caps Lock left on is no other modifier (its flag stays set while it is
   on, and used to spoil every press, amended 2026-12-06); its key moving
   during the press is.
@@ -346,13 +347,11 @@ the voice keeps the early text two times in three.
   growth, a fade.
 - Sounds at start, stop and cancel (macOS's own « Tink », « Pop »,
   « Funk »), on by default, played by `sondine-dictation`, decoded once,
-  through an output engine of its own (« The key's answer », below). A cancel the
-  user did not mean (`other-key`: a key or a click with one key alone) is
-  also said: « Annulée : touche ou clic », with « · Dictées » when Sondine
-  listens and speech was heard, so its episode is kept there. ⎋ and a tap say
-  nothing. Main gives core the helper's reason (`dictation.cancel`
-  `reason`, `helper-gone` when it exited), kept as the span's attribute in
-  the diagnostics.
+  through an output engine of its own (« The key's answer », below). A
+  cancel says nothing (⎋ held, a tap). Main gives core the helper's reason
+  (`dictation.cancel` `reason`, `helper-gone` when it exited), kept as the
+  span's attribute in the diagnostics. « Gardée dans Dictées » when the text
+  could not be pasted in time (« Never lost, at once », below).
 
 ### What is kept
 
@@ -411,9 +410,9 @@ the voice keeps the early text two times in three.
   said to (ADR 022) or else the one that dictated it, and how long it
   lasted. On hover: « Copier » when it has a text, else « Transcrire »
   while its audio is kept (`dictation.redo` with the current model: the
-  text is copied as core gives it, and only shown in the row until the
-  analysis writes the episode's own; « Copier » never copies it again
-  from the page), the play button while its audio is kept,
+  text is copied as core gives it, and shown in the row until the
+  analysis writes the episode's own; « Copier » then copies it from core,
+  never from the page), the play button while its audio is kept,
   and « … »: « Refaire ▸ » while its audio is kept, « Supprimer… » (the
   episode's deletion, confirmed). No « Recoller »: from this page ⌘V would
   land in Sondine itself; the shortcut « Recoller la dernière dictée » is
@@ -725,7 +724,7 @@ dictations only: the pause still stops all other capture.
   on this Mac, though its run is `phone`; one whose time the user deleted
   meanwhile is not kept.
 - **A cancelled dictation in which speech was heard is kept, marked.** ⎋
-  held or another key with one key alone, after speech: its text is made
+  held, after speech (another key no longer cancels, 2026-12-25): its text is made
   from what came, as at a release, never pasted, and kept with its audio
   (the spool's while Sondine listens, its file during a pause); the history
   says « Annulée ». A tap, a deletion, the switch turned off or core closing
@@ -745,6 +744,137 @@ dictations only: the pause still stops all other capture.
   start), redoes (its audio alone) and deletes (that span, as a passage)
   its own dictation; a Hex dictation or an episode with one dictation stays
   one row.
+
+## Never lost, at once (amended 2026-12-25)
+
+Téo, on 0.29.0: « des fois les dictées elles bug un peu, genre c'est pas
+instantané », « je peux pas copier », « des fois je clique sur des boutons
+et ça annule ». Measured on their Mac under a load of 48 to 73: one dictation
+lost whole (nothing pasted, no row), `api.dictation.start` 2,512 ms and
+`api.dictation.stop` 4,667 ms where they take 2 to 4 ms, and 105 to 875 ms
+on four of the day's twenty others. Release to text was 0.06 to 0.5 s
+otherwise: the jolts were the helper's, not the model's.
+
+**Why it was lost.** The helper's engine queue and its server's are
+`utility`: on a busy Mac macOS lets them wait, though the helper acks a stop
+at once in its code. Core gave the helper's `dictation.stopped` 3 s after
+the stop, then made the text from the last `progress`, which the same
+starved queue had not sent: 0 samples, « Rien entendu », its file deleted,
+and the real `stopped` ignored when it came. A failing engine kept nothing
+either.
+
+**Decided**:
+
+- **Core waits for the helper's word** (`STOPPED_PATIENCE_MS`, 30 s), the
+  capsule on its three dots. The helper alone knows where the file ends (a
+  starved queue has not written the tail and the drained ring yet, so the
+  file's length then is short too) and whether a zone's hold came in the
+  tail; and while it runs it always answers (a stalled microphone ends the
+  tail after 1.5 s). A request not acked within the client's 10 s is late
+  (`HelperLate`), never taken for a refusal: a late start keeps its
+  dictation, a late stop keeps waiting for `dictation.stopped`. Only when
+  the helper refuses, goes away (even after it acked the stop) or stays
+  silent that long is the text made from what the file holds (its length,
+  never the last progress), and it stays on the Mac (no Claude cleanup), as
+  before without the helper's word.
+- **A dictation released never blocks the next.** Once its stop is sent, it
+  leaves core's current dictation and waits for its `dictation.stopped`
+  under its id (its timer, a cancel, a deletion, core closing and
+  `overtaken` find it there): the next press starts at once. In the helper,
+  a `dictation.start` during a released dictation's tail ends that one there
+  (`stopped`, reason `stop`) and starts the new one: the first keeps the
+  shortest tail (200 ms), the second takes the rest of the microphone's
+  pre-roll, so nothing is in both files and nothing is lost between them
+  (tested on the spool's samples). A start while one still records is
+  refused, as before, and core closes the capsule the key's helper opened
+  for it.
+- **A text too slow, or none, goes to Dictées.** From the helper's word, the
+  text is waited for `ENGINE_PATIENCE_MS` (10 s) plus a quarter of the
+  audio's length (10 min of audio: 160 s more), so a long dictation on a
+  slow model is pasted as before; the worst measured below is under 1 s, the
+  model's own worst on a very busy Mac 0.9 s for 20 s (« Measurements »).
+  Past it, the paste is given up: the capsule says « Gardée dans Dictées »,
+  the dictation's mark makes its row there at once, and its text is kept
+  when it comes (never pasted, « Recoller » gives it). An engine that fails
+  does the same, without text: the row offers « Transcrire » on its audio
+  (its file archived during a pause). Under a zone's hold nothing is kept:
+  the capsule waits, and a failure says « Erreur », as before. A deletion
+  meanwhile wins (`forget`). A dictation begun since keeps the capsule
+  (`overtaken`, as before).
+- **The dictation's path at the user's priority, only while it lasts.** In
+  `sondine-audio`: core's requests are read at `userInteractive` (reading
+  costs nothing at rest), the dictation's requests run at it on the engine
+  queue (`enforceQoS`), every other request at `utility`; the dictation's
+  tick (the microphone's drain, the file, the progress) runs at it, and the
+  events it sends go out at it. The timer goes with the dictation
+  (`finishDictation`, whatever ends it: a stop, a cancel, core gone, the
+  microphone unplugged), tested. Listening at rest keeps its priority and
+  its cost. A block at `userInteractive` behind a slow call on the queue
+  raises the thread that runs it (and, through its Mach message, the
+  coreaudiod thread it waits for); a call that waits in coreaudiod itself is
+  not shortened. Taking the taps' creation off the engine queue would be the
+  way that loses nothing, and is proposed, not done; holding new taps back
+  during a dictation would lose the start of a call or a video, and is not
+  done. The speech workers run at the default priority, never lowered, and
+  cannot be raised without root.
+- **Only ⎋ held cancels a dictation under way.** A key, a click or another
+  modifier before the release, and the release still ends it as a clean one
+  does; its `stop` says `spoiled`, and core ends it in silence when the
+  helper's own `speechHeard` says nothing was heard (Fn+←, ⌥-click), never
+  on what core received, which a late helper leaves short. A press too short
+  is nothing, as before. In tap mode, ⌥A while dictating hands-free is
+  typing, as before. A click no longer spoils Fn, which is not how one
+  clicks: not before its threshold, not in the press that locks hands-free,
+  not in the press that ends it in tap mode. ⌥, ⌘, ⇧ and ⌃ alone stay
+  careful (a click with ⌥ is ⌥-click). `other-key`,
+  `clickKeeps`, the indicator's `speechHeard` and « Annulée : touche ou
+  clic » are gone.
+- **« Copier » wherever a text is shown in Dictées.** What « Transcrire »
+  made is kept by core, by episode and part (`transcribed`, the newest 100,
+  until core stops), and `dictation.text` gives it when the episode has no
+  text of its own; a deletion over its time or its episode takes it, so a
+  deleted text is never copied. The row's text is selectable; a click that
+  selects nothing opens it whole.
+
+**Measured** (`helper-latency-bench.test.ts`, the real `sondine-audio` on
+fake hardware, the real controller, an engine answering in 40 ms; 48 busy
+processes at the default priority, load 89 to 117; 30 trials each, held
+4.1 s; milliseconds, median / worst):
+
+| From → to                                  | Before (two runs)    | After     |
+| ------------------------------------------ | -------------------- | --------- |
+| start → the helper's ack                   | 65 / 555, 86 / 256   | 1 / 3     |
+| stop → the helper's ack                    | 64 / 297, 62 / 248   | 1 / 1     |
+| stop → `dictation.stopped` (tail included) | 363 / 770, 407 / 836 | 238 / 703 |
+| release → the text for main                | 377 / 812, 428 / 881 | 241 / 746 |
+
+The tail itself lasts 200 to 600 ms (700 while the fake microphone's tone
+sounds through it), so the stop's worst is the tail's. At rest, no load,
+120 s after 10 s to settle, two runs each, the fake hardware's own signal
+driver ticking every 20 ms: CPU 1.0 to 1.2 % before, 1.0 % after (1.36 to 1.60 s of CPU
+before, 1.35 to 1.44 s after), 11 MB both: within noise, as nothing changes
+at rest. The model's own time could not be measured on this
+Mac (no Parakeet file on it), so release to text above is the helper's part
+and core's.
+
+**Known limit: a slow tap.** The priority cannot shorten a call that waits
+in coreaudiod, and the engine queue is serial: a `dictation.start` or a
+`dictation.stop` that arrives while a tap is being built waits for it. With
+the fake hardware's `createProcessTap` taking 2.5 s and the tap's rebuild
+begun 50 ms before each request (`slow-tap-bench-tests.swift`,
+`SONDINE_BENCH_TAP=1`, 10 trials, median / worst):
+
+| Load      | start → ack   | stop → ack    |
+| --------- | ------------- | ------------- |
+| none      | 2,591 / 2,597 | 2,588 / 2,596 |
+| 87 to 133 | 2,511 / 2,582 | 2,535 / 2,638 |
+
+Nothing is lost then: the stop is waited for, and the microphone's ring
+(10 s) keeps what was said during the call, which the queue drains into the
+file once it returns (the pre-roll is from before the call). The capsule and
+its sound answer at once, as they are the key's helper's own; the words shown
+while speaking and the text wait that long. Building taps off the engine
+queue is the way out that loses nothing; it is left for later.
 
 ## Consequences
 

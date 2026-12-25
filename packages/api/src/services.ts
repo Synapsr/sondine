@@ -78,6 +78,7 @@ import type {
   DictationDeliveredInput,
   DictationCancelInput,
   DictationIdInput,
+  DictationStopInput,
   DictationKeyTraceInput,
   DictationNative,
   DictationPermissionInput,
@@ -492,7 +493,7 @@ export interface ApiServices {
     requestPermission(input: z.output<typeof DictationPermissionInput>): Promise<DictationStatus>;
     openKeyboardSettings(): Promise<void>;
     start(input: z.output<typeof DictationIdInput>): Promise<void>;
-    stop(input: z.output<typeof DictationIdInput>): Promise<void>;
+    stop(input: z.output<typeof DictationStopInput>): Promise<void>;
     cancel(input: z.output<typeof DictationCancelInput>): Promise<void>;
     delivered(input: z.output<typeof DictationDeliveredInput>): Promise<void>;
     native(input: z.output<typeof DictationNative> | null): Promise<void>;

@@ -57,6 +57,59 @@ struct DictationTests {
         }
     }
 
+    // MARK: Priority (amended 2026-12-25)
+
+    /// The QoS the engine's blocks ran at, from any thread.
+    private final class QoSLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [(String, qos_class_t)] = []
+
+        func add(_ what: String, _ qos: qos_class_t) { lock.withLock { entries.append((what, qos)) } }
+        func of(_ what: String) -> [qos_class_t] { lock.withLock { entries.filter { $0.0 == what }.map(\.1) } }
+    }
+
+    @Test(arguments: ["stop", "cancel", "core gone", "microphone unplugged"])
+    func aDictationRunsAtTheUsersPriorityOnlyWhileItLasts(end: String) throws {
+        let harness = try EngineHarness { options in
+            options.timers = true
+            options.dictationTickMs = 20
+        }
+        let dictating = Dictating(harness: harness)
+        let log = QoSLog()
+        harness.engine.queue.sync { harness.engine.qosObserver = { log.add($0, $1) } }
+        harness.start()
+        harness.feedMicrophone(seconds: 0.6, amplitude: 0.01)
+        dictating.start()
+        // Its ticks, at the user's priority.
+        let deadline = Date().addingTimeInterval(5)
+        while log.of("tick").count < 3, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        #expect(log.of("tick").count >= 3)
+        #expect(log.of("tick").allSatisfy { $0 == QOS_CLASS_USER_INTERACTIVE })
+        #expect(log.of("dictation.start") == [QOS_CLASS_USER_INTERACTIVE])
+        switch end {
+        case "stop":
+            harness.send(.dictationStop(id: "d2", dictationId: Self.id))
+            dictating.feedUntilStopped(seconds: 3, amplitude: 0)
+            #expect(log.of("dictation.stop") == [QOS_CLASS_USER_INTERACTIVE])
+        case "cancel":
+            harness.send(.dictationCancel(id: "d2", dictationId: Self.id))
+        case "core gone":
+            harness.engine.clientDisconnected()
+            harness.settle()
+        default:
+            harness.hal.removeDevice(uid: Self.mic)
+            harness.settle()
+        }
+        #expect(!dictating.stopped.isEmpty)
+        #expect(harness.engine.queue.sync { harness.engine.dictation == nil })
+        // Nothing of it runs any more, and the next request is the queue's own.
+        let ticks = log.of("tick").count
+        Thread.sleep(forTimeInterval: 0.1)
+        #expect(log.of("tick").count == ticks)
+        harness.send(.snapshot(id: "s1"))
+        #expect(log.of("snapshot") == [QOS_CLASS_UTILITY])
+    }
+
     // MARK: While Sondine listens
 
     @Test func thePreRollThenTheLiveTrackAndASilentTailAreWhatTheSpoolGot() throws {
@@ -131,6 +184,70 @@ struct DictationTests {
         #expect(stopped.speechHeard)
         #expect(stopped.samples - atStop == 9_600)
         #expect(try dictating.samples().count == Int(stopped.samples))
+        harness.engine.stop()
+    }
+
+    @Test func aStartInTheTailEndsItThereAndTheTwoFilesJoinWithoutOverlap() throws {
+        // The second press came while the first was in its tail (amended 2026-12-25): the first
+        // ends at once, the second starts, and between the two files nothing is twice or lost.
+        let harness = try EngineHarness()
+        let dictating = Dictating(harness: harness)
+        harness.start()
+        harness.feedMicrophone(seconds: 1, amplitude: 0.01)
+        let spooled = try #require(harness.engine.mic?.processor.nextSampleIndex)
+        dictating.start()
+        harness.feedMicrophone(seconds: 0.5, amplitude: 0.2)
+        harness.send(.dictationStop(id: "d2", dictationId: Self.id))
+        // Speech goes on into the tail: 300 ms of it, the tail not over.
+        harness.feedMicrophone(seconds: 0.3, amplitude: 0.2)
+        #expect(dictating.stopped.isEmpty)
+        dictating.start(Self.other, request: "d3")
+        #expect(harness.recorder.acks("d3") == 1)
+        let first = try #require(dictating.stopped.first)
+        #expect(first.dictationId == Self.id && first.reason == .stop)
+        let second = try #require(dictating.started.last)
+        #expect(second.dictationId == Self.other)
+        // The first said it ended before the second said it started.
+        let order = harness.recorder.all.compactMap { event -> String? in
+            switch event {
+            case .dictationStopped(let event): "stopped \(event.dictationId)"
+            case .dictationStarted(let event): "started \(event.dictationId)"
+            default: nil
+            }
+        }
+        #expect(order == ["started \(Self.id)", "stopped \(Self.id)", "started \(Self.other)"])
+        // It kept the shortest tail; the second took the rest of it as its pre-roll.
+        #expect(second.preRollSamples > 0 && second.preRollSamples < 8_000)
+        harness.feedMicrophone(seconds: 0.4, amplitude: 0.2)
+        harness.send(.dictationStop(id: "d4", dictationId: Self.other))
+        dictating.feedUntilStopped(seconds: 2, amplitude: 0)
+        harness.engine.stop()
+        let a = try dictating.samples()
+        let b = try dictating.samples(Self.other)
+        #expect(Int64(a.count) == first.samples)
+        // Both files, end to end, are the spool from the first's pre-roll on.
+        let spool = try AppTapsTests.pcm(root: harness.directory.url.appending(path: "spool", directoryHint: .isDirectory), trackKey: Self.micTrack)
+        let from = Int(spooled) - 8_000
+        let joined = a + b
+        #expect(spool.count >= from + joined.count)
+        #expect(joined == spool[from..<(from + joined.count)].map { Int16(($0 * 32_768).rounded()) })
+        // Their listen spans meet: the first ends where the second begins.
+        let firstEnd = try #require(dictating.listens.last { $0.listenId == Self.id && $0.state == .ended })
+        let secondStart = try #require(dictating.listens.first { $0.listenId == Self.other && $0.state == .active })
+        #expect(firstEnd.at == secondStart.at)
+    }
+
+    @Test func aStartWhileOneStillRecordsIsRefused() throws {
+        let harness = try EngineHarness()
+        let dictating = Dictating(harness: harness)
+        harness.start()
+        harness.feedMicrophone(seconds: 0.6, amplitude: 0.01)
+        dictating.start()
+        harness.feedMicrophone(seconds: 0.3, amplitude: 0.2)
+        dictating.start(Self.other, request: "d2")
+        #expect(dictating.errors("d2").first?.code == .requestRejected)
+        #expect(dictating.stopped.isEmpty)
+        #expect(harness.engine.queue.sync { harness.engine.dictation?.id } == Self.id)
         harness.engine.stop()
     }
 

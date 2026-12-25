@@ -268,12 +268,21 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
         {time}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-xxs">
-        <button
-          type="button"
+        {/* Text, so it can be selected; a click that selects nothing opens it whole. */}
+        <p
+          role="button"
+          tabIndex={0}
           aria-expanded={open}
-          onClick={() => setOpen((was) => !was)}
+          onClick={() => {
+            if (window.getSelection()?.isCollapsed !== false) setOpen((was) => !was);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            setOpen((was) => !was);
+          }}
           className={cn(
-            "text-start focus-ring corner-xs",
+            "cursor-default select-text text-start focus-ring corner-xs",
             open ? "whitespace-pre-wrap" : "line-clamp-2",
           )}
         >
@@ -284,7 +293,7 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
           ) : (
             <span className="text-cte-text-muted">{m.dictations_no_text()}</span>
           )}
-        </button>
+        </p>
         <span className="flex items-center gap-xs text-body-s text-cte-text-muted">
           {where === null ? null : <AppIcon app={{ bundleId: where.bundleId }} name={where.name} />}
           <span className="truncate">

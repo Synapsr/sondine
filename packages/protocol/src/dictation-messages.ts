@@ -164,11 +164,6 @@ const IndicatorCommand = z.strictObject({
   level: z.number().min(0).max(1).nullable(),
   /** The text written so far, or its end; the capsule shows the end of it on one line. */
   text: z.string().min(1).max(DICTATION_LIVE_TEXT_MAX).nullable(),
-  /**
-   * The microphone heard speech since it started (its energy gate opened):
-   * one key alone held long enough is then not cancelled by a click.
-   */
-  speechHeard: z.boolean(),
 });
 
 /** Said for 1.2 s, then the capsule goes. */
@@ -241,16 +236,18 @@ export const DictationEvent = named(
     z.strictObject({ type: z.literal("start"), id: DictationId }),
     /** The « Recoller » chord was pressed: main delivers the last text again. */
     z.strictObject({ type: z.literal("paste-last") }),
-    /** The user is done speaking: main stops the recording and transcribes. */
-    z.strictObject({ type: z.literal("stop"), id: DictationId }),
     /**
-     * Nothing to transcribe: `short` (a press under 300 ms), `escape` (⎋ held `escapeHoldMs`),
-     * `other-key` (another key or a click came with the one key alone).
+     * The user is done speaking: main stops the recording and transcribes.
+     * `spoiled`: another key or a click came with the one key alone; still a
+     * stop (only ⎋ held cancels), but one in which nothing was heard ends
+     * in silence.
      */
+    z.strictObject({ type: z.literal("stop"), id: DictationId, spoiled: z.boolean() }),
+    /** Nothing to transcribe: `short` (a press under 300 ms), `escape` (⎋ held `escapeHoldMs`). */
     z.strictObject({
       type: z.literal("cancel"),
       id: DictationId,
-      reason: z.enum(["short", "escape", "other-key"]),
+      reason: z.enum(["short", "escape"]),
     }),
     /**
      * How a `deliver` went: `pasted` (⌘V posted), `copied` (« Copier

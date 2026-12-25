@@ -27,7 +27,7 @@ import {
   type AsrEngine,
   type TextEngine,
 } from "@sondine/engines";
-import { Context, Effect, Layer, PubSub } from "effect";
+import { Context, Effect, Layer, PubSub, Stream, SubscriptionRef } from "effect";
 import { ParakeetEngineProvider, TrackAudioSource } from "../analysis/analysis-layer";
 import { CoreConfig } from "../config";
 import { DATA_LAYOUT } from "../../shared/data-layout";
@@ -42,7 +42,7 @@ import { EpisodeBuilder } from "../episodes/episode-builder";
 import { CoreState } from "../status/core-state";
 import { PersonBusy } from "../person-busy";
 import { dictationNotes, type DictationNotes as Notes } from "./dictation-changes";
-import { DictationController, type DictationModelInfo } from "./controller";
+import { DictationController, HelperLate, type DictationModelInfo } from "./controller";
 import { SAMPLE_RATE } from "./pieces";
 import { dictationStretches } from "./episode-audio";
 import { archiveDictation } from "./keep-paused";
@@ -197,11 +197,13 @@ export const dictateLayer = Layer.effect(
     const request = (message: Parameters<typeof helper.request>[0]) =>
       run(
         helper.request(message).pipe(
-          Effect.mapError(
-            (error) =>
-              new Error(
-                error._tag === "HelperRejected" ? `${error.code}: ${error.message}` : error._tag,
-              ),
+          // No ack in time is late, not a refusal: the dictation waits (amended 2026-12-25).
+          Effect.mapError((error) =>
+            error._tag === "HelperTimeout"
+              ? new HelperLate(error.request)
+              : new Error(
+                  error._tag === "HelperRejected" ? `${error.code}: ${error.message}` : error._tag,
+                ),
           ),
           Effect.asVoid,
         ),
@@ -323,6 +325,15 @@ export const dictateLayer = Layer.effect(
         }),
       ),
       Effect.forever,
+      Effect.forkScoped,
+    );
+    // The helper gone: what it was ending is made from its file at once.
+    yield* SubscriptionRef.changes(helper.connection).pipe(
+      Stream.runForEach((connection) =>
+        Effect.sync(() => {
+          if (connection.state !== "connected") controller.helperGone();
+        }),
+      ),
       Effect.forkScoped,
     );
     controller.announce();

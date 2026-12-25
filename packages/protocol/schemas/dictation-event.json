@@ -87,9 +87,12 @@
             },
             "id": {
               "$ref": "#/$defs/DictationId"
+            },
+            "spoiled": {
+              "type": "boolean"
             }
           },
-          "required": ["type", "id"],
+          "required": ["type", "id", "spoiled"],
           "additionalProperties": false
         },
         {
@@ -104,7 +107,7 @@
             },
             "reason": {
               "type": "string",
-              "enum": ["short", "escape", "other-key"]
+              "enum": ["short", "escape"]
             }
           },
           "required": ["type", "id", "reason"],

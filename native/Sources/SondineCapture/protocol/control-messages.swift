@@ -137,6 +137,14 @@ public enum ControlMessage: Sendable, Equatable {
         case .dictationCancel: "dictation.cancel"
         }
     }
+
+    /// A dictation's request: run at a dictation's priority (ADR 056, amended 2026-12-25).
+    public var isDictation: Bool {
+        switch self {
+        case .dictationStart, .dictationStop, .dictationCancel: true
+        case .hello, .config, .excludePids, .pinInput, .pause, .resume, .snapshot, .shutdown, .requestPermissions: false
+        }
+    }
 }
 
 /// Why a line was rejected, with whatever request id could be read to address the reply.

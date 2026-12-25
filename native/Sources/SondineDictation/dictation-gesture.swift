@@ -9,9 +9,9 @@ import Foundation
 /// - **Hold or double tap**: a chord starts at the press and ends at the
 ///   release; a release under 300 ms is nothing (`cancel short`). A second
 ///   press within 300 ms of such a tap locks: the dictation goes on hands-free
-///   and the next press ends it. With one key alone, both presses must be
-///   clean: a dirty second press locks nothing, and a dirty release of it
-///   cancels the lock (`cancel otherKey`).
+///   and the next press ends it. With one key alone, the second press must be
+///   clean to lock; something else before its release ends the dictation
+///   (`stop`).
 /// - **Hold**: the same, but nothing locks: a second press is a new hold.
 /// - **Tap**: a press starts, the next press ends; an end under 300 ms after
 ///   the start is nothing.
@@ -19,20 +19,19 @@ import Foundation
 ///   next press ends it. A single tap is nothing, not even a `cancel`. A chord
 ///   only: one key alone takes it as hold or double tap.
 /// - **One key alone** (Fn, one ⌥…): it is also how one types (⌥A) or clicks
-///   (⌥-click), so it counts only when it was alone from its press to its
-///   release (`clean`). Held, it starts once it has been held alone for
-///   300 ms (the helper's 0.5 s pre-roll covers the wait), so a stray ⌥ never
-///   starts anything; in tap mode it acts at a clean release.
-///   Once it records, a click before its release cancels it too, unless the
-///   recording lasted `clickKeeps` and speech was heard: a click into the
-///   field the text goes to, mid-sentence, ends it as a clean release would.
-///   A key or another modifier always cancels (a shortcut, Fn+←).
+///   (⌥-click), so it starts only when it stayed alone until its threshold
+///   (`clean`): held alone for 300 ms (the helper's 0.5 s pre-roll covers the
+///   wait), so a stray ⌥ never starts anything; in tap mode it acts at a
+///   clean release. What counts as alone is the caller's: a click does not
+///   spoil Fn (amended 2026-12-25).
+///   Once it records, nothing but ⎋ held cancels it: a key, a click or another
+///   modifier may come before its release, which ends it as a clean one would
+///   (`stop`). The caller says such a stop was spoiled, so one in which the
+///   helper heard nothing ends in silence (Fn+←, ⌥-click).
 /// - ⎋ held while recording cancels (`EscapeHold` says when).
 public struct DictationGesture: Equatable, Sendable {
     /// Under it, a press is a tap; within it after a tap, a second press locks.
     public static let threshold: TimeInterval = 0.3
-    /// Recorded this long with speech heard, one key alone held is no longer cancelled by a click.
-    public static let clickKeeps: TimeInterval = 2
 
     public enum Trigger: Equatable, Sendable {
         /// A Carbon hot key: never typing, acts at once.
@@ -146,20 +145,16 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
-    /// The key came up. `clean`: nothing else was pressed or clicked since its press;
-    /// `onlyClicks`: what spoiled it was clicks alone; `speechHeard`: the recording heard speech.
-    public mutating func release(
-        at time: TimeInterval, clean: Bool = true, onlyClicks: Bool = false, speechHeard: Bool = false
-    ) -> Action? {
+    /// The key came up. `clean`: nothing else was pressed or clicked since its
+    /// press. Only whether a press may start or lock depends on it: a
+    /// recording ends whatever came (only ⎋ held cancels).
+    public mutating func release(at time: TimeInterval, clean: Bool = true) -> Action? {
         switch state {
         case let .holding(since):
             if trigger == .key {
-                // Held alone 300 ms at least before it started.
+                // Held alone 300 ms at least before it started; whatever came since, it ends.
                 state = .idle(lastTap: nil)
-                if clean { return .stop }
-                // A click mid-sentence, into the field the text goes to: kept.
-                let recorded = time - (since + Self.threshold)
-                return onlyClicks && speechHeard && recorded >= Self.clickKeeps ? .stop : .cancel(.otherKey)
+                return .stop
             }
             if time - since < Self.threshold {
                 state = .idle(lastTap: latches ? time : nil)
@@ -186,14 +181,15 @@ public struct DictationGesture: Equatable, Sendable {
             state = .latched(since: time, held: false)
             return .start
         case let .latched(since, true):
-            // The press that locked came with another key or a click before its release.
+            // The press that locked came with another key or a click before its release: it ends.
             guard clean else {
                 state = .idle(lastTap: nil)
-                return .cancel(.otherKey)
+                return .stop
             }
             state = .latched(since: since, held: false)
             return nil
         case let .ending(since):
+            // ⌥A while dictating hands-free: typing, the dictation goes on.
             guard clean else {
                 state = .latched(since: since, held: false)
                 return nil

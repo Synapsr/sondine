@@ -32,3 +32,4 @@
 {"type":"config","shortcuts":[{"kind":"chord","keyCode":49,"modifiers":["control"]}],"mode":"hold","pasteLast":null,"sounds":true,"escapeHoldMs":20000,"labels":{"copied":"Copié","secureInput":"Champ protégé","error":"Erreur"}}
 {"type":"config","shortcuts":[{"kind":"chord","keyCode":49,"modifiers":["control"]}],"mode":"hold","pasteLast":null,"sounds":true,"escapeHoldMs":1000.5,"labels":{"copied":"Copié","secureInput":"Champ protégé","error":"Erreur"}}
 {"type":"config","shortcuts":[{"kind":"chord","keyCode":49,"modifiers":["control"]}],"mode":"hold","pasteLast":null,"sounds":true,"labels":{"copied":"Copié","secureInput":"Champ protégé","error":"Erreur"}}
+{"type":"indicator","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","phase":"recording","level":0.42,"text":null,"speechHeard":true}

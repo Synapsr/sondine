@@ -117,8 +117,6 @@ public struct DictationIndicator: Equatable, Sendable {
     public let level: Double?
     /// The text written so far, or its end.
     public let text: String?
-    /// The microphone heard speech since it started: a click then no longer cancels a long hold.
-    public let speechHeard: Bool
 }
 
 public enum FlashTone: String, Sendable {
@@ -165,13 +163,12 @@ public enum DictationCommand: Equatable, Sendable {
                 )
             ))
         case "indicator":
-            try object.only(["type", "id", "phase", "level", "text", "speechHeard"])
+            try object.only(["type", "id", "phase", "level", "text"])
             return .indicator(DictationIndicator(
                 id: try object.uuid("id"),
                 phase: try object.oneOf("phase", IndicatorPhase.init(rawValue:)),
                 level: try object.nullable("level") { try $0.unit("level") },
-                text: try object.nullable("text") { try $0.text("text", max: DictationLimits.liveTextMax) },
-                speechHeard: try object.bool("speechHeard")
+                text: try object.nullable("text") { try $0.text("text", max: DictationLimits.liveTextMax) }
             ))
         case "flash":
             try object.only(["type", "id", "label", "tone"])
@@ -239,10 +236,8 @@ public enum DictationCommand: Equatable, Sendable {
 public enum CancelReason: String, Sendable {
     /// A press under 300 ms.
     case short
-    /// ⎋ while recording.
+    /// ⎋ held while recording.
     case escape
-    /// Another key or a click came with the one key alone.
-    case otherKey = "other-key"
 }
 
 public enum ShortcutStatus: String, Sendable {
@@ -296,7 +291,8 @@ public enum DictationEvent: Equatable, Sendable {
     /// The « Recoller » chord was pressed.
     case pasteLast
     case start(id: String)
-    case stop(id: String)
+    /// `spoiled`: another key or a click came with the one key alone (only ⎋ held cancels).
+    case stop(id: String, spoiled: Bool)
     case cancel(id: String, reason: CancelReason)
     /// `app`: the app in front then, by bundle ID; nil when none has one (`bundleId` checks it).
     case delivered(id: String, outcome: DeliveryOutcome, app: String?)
@@ -310,7 +306,7 @@ public enum DictationEvent: Equatable, Sendable {
             ["type": "shortcut", "statuses": statuses.map(\.rawValue), "pasteLast": pasteLast?.rawValue ?? NSNull()]
         case .pasteLast: ["type": "paste-last"]
         case let .start(id): ["type": "start", "id": id]
-        case let .stop(id): ["type": "stop", "id": id]
+        case let .stop(id, spoiled): ["type": "stop", "id": id, "spoiled": spoiled]
         case let .cancel(id, reason): ["type": "cancel", "id": id, "reason": reason.rawValue]
         case let .delivered(id, outcome, app):
             ["type": "delivered", "id": id, "outcome": outcome.rawValue, "app": app.flatMap(Self.bundleId) ?? NSNull()]
@@ -355,8 +351,8 @@ public enum DictationEvent: Equatable, Sendable {
             try object.only(["type", "id"])
             return .start(id: try object.uuid("id"))
         case "stop":
-            try object.only(["type", "id"])
-            return .stop(id: try object.uuid("id"))
+            try object.only(["type", "id", "spoiled"])
+            return .stop(id: try object.uuid("id"), spoiled: try object.bool("spoiled"))
         case "cancel":
             try object.only(["type", "id", "reason"])
             return .cancel(id: try object.uuid("id"), reason: try object.oneOf("reason", CancelReason.init(rawValue:)))

@@ -110,12 +110,9 @@
                   "type": "null"
                 }
               ]
-            },
-            "speechHeard": {
-              "type": "boolean"
             }
           },
-          "required": ["type", "id", "phase", "level", "text", "speechHeard"],
+          "required": ["type", "id", "phase", "level", "text"],
           "additionalProperties": false
         },
         {

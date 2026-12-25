@@ -84,6 +84,7 @@ import {
   DictationCancelInput,
   DictationKeyTraceInput,
   DictationIdInput,
+  DictationStopInput,
   DictationNative,
   DictationPermissionInput,
   DictationEpisodeInput,
@@ -1043,9 +1044,9 @@ export const contract = {
     /** The key came up (or the second press): its text comes. Main's client only. */
     stop: base
       .meta({ event: "dictation_stopped", mcp: null })
-      .input(DictationIdInput)
+      .input(DictationStopInput)
       .output(z.void()),
-    /** ⎋, a press too short, a key or a click with one key alone: nothing is delivered. Main's client only. */
+    /** ⎋ held, or a press too short: nothing is delivered. Main's client only. */
     cancel: base
       .meta({ event: "dictation_cancelled", mcp: null })
       .input(DictationCancelInput)
