@@ -234,6 +234,73 @@ none. In Japanese, a guard that fires on more than 1 utterance in 20 with the
 words, or a character error rate worse by more than 1 point, is reported as a
 limit of the guard for languages without spaces.
 
+## prompt/4: speech no line covers, fixed before its figures (2026-12-25)
+
+The coordinating thread replayed prompt/3 on the maintainer's recordings with
+the list the app gives: the two known recordings came back (275 words against
+266 without the list), 67 short recordings lost nothing, and 2 calls wrote
+102 words of the list against 41. But on a conversation of 44 min with
+several voices, two stretches of one voice (13.5 s, 56 words without the
+list; 23.3 s, 91 words) had **no line at all** with the list, of any voice,
+while that voice had lines before and after: no hollow line to flag, and the
+voice is not thin over the whole request. prompt/2 had written 3 words for
+the first; the list's order had changed between the two tries. This
+report's measures did not see it: they count words per request, and its
+meetings are slices of 5 minutes where the app sends up to 55.
+
+**The likely cause**, in the patch's decoding loop (whisper.cpp
+`whisper_full_with_state`): a voice's window whose first token is
+`<|endoftext|>` is taken as the voice silent there and skipped whole (30 s);
+and a window that ends on a single timestamp skips what is left of it, as
+whisper.cpp always does. With the prompt, either can drop a stretch the
+voice speaks in and leave no line. Changing that in the patch would change
+the patch's sha256, which the dicow.cpp repository publishes apart, and its
+output without words; the guard below looks at the result instead, whatever
+the cause, and touches nothing without words.
+
+**prompt/4** is prompt/3 with its thin-voice guard replaced:
+
+- **Uncovered speech**: for each voice, its turns joined across silences of
+  0.5 s or less, minus the extent of its lines. Each stretch left of 2 s or
+  more, or of 0.3 s or more when the voice has no line at all, is decoded
+  again without the prompt over its extent, and the lines it gives whose
+  middle falls inside are **added**: nothing is replaced. It runs after the
+  echo and the hollow-line guards. The 0.3 s keep the emptied traces, which
+  the thin voice caught. Its other half, a voice under 1 text token a
+  second, was for the name that stops the voice, which leaves its turns
+  uncovered: so it goes.
+- **Chosen on the output without words**: today's lines leave, in the 16
+  meeting slices (1.33 h), 2 stretches of 2 s or more uncovered and none of
+  3 s (joined across 0.5 s; 10 and 2 across 1 s), 3 in the 376 VoxPopuli
+  cuts, and none in the first whole meeting (20 min). On prompt/2's output it
+  flags 2 of its 4 cuts under half (the name and nothing after, 12.98 s and
+  5.28 s) and its 4 emptied traces; the hollow line takes a third, the cut of
+  1.5 s stays.
+
+`end` counts `uncovered` (stretches decoded again) and `uncovered_added`
+(those that gave a line) in place of `thin` and `thin_kept`; the method
+becomes `prompt/4`.
+
+**The loss, measured directly** from here: for each request, the stretches
+of 2 s or more that the lines without words cover (any voice) and no line
+with words covers, their length and the words without words whose middle
+falls inside (`uncovered.py`). On the meeting slices, VoxPopuli and traces,
+for prompt/3 and prompt/4.
+
+**Whole meetings**: 4 SUMM-RE test meetings sent whole (007a_ECRH, 012c_EBPZ,
+013c_EAPD, 024c_EBPH, 1.34 h, the diarizer's turns as the app gets them),
+without words and with the fixed French list's first 20 words not said in
+the meeting, in that order (`a`) and reversed (`b`), with prompt/3 and
+prompt/4: the loss, the words, the listed words written (all invented: none
+is said), the guards' counts, the time.
+
+**The rule**: prompt/4 with 20 words is kept if, against today:
+**no stretch of 3 s or more is lost** anywhere (slices, VoxPopuli, traces,
+whole meetings in both orders); at most 1 more cut under half and no more
+trace emptied; at most +15 % time on the meetings (`timing.py`); and every
+bound of « The rule of choice ». Without words, the same output member for
+member on the 606 French requests.
+
 ## Results
 
 Run on runner-mac-01 (M2, 16 GB), 2026-12-24 and 25, load 2 to 3 besides

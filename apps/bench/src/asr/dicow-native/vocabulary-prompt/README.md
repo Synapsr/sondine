@@ -31,6 +31,9 @@ cp apps/bench/src/asr/dicow-native/vocabulary-prompt/* "$DICOW_BENCH_ROOT/dicow-
   (prompt/2), `plan3.sh` (prompt/3): the runs, in the order they were made.
 - `prepare-ja.py`, `plan-ja.sh`, `score-ja.py`: Japanese (FLEURS ja_jp, 120
   utterances), prompt/3's guards on a language without spaces.
+- `prepare-whole.py`, `plan5.sh`, `whole.py`: 4 SUMM-RE meetings sent whole,
+  without words and with a list in two orders; `uncovered.py`: speech no
+  line covers, and the loss against the run without words.
 - `score.py`: the report's measures for a condition against the run without
   words; `lost.py`: requests with under half of today's words;
   `rate-guard.py`: the guard tried on prompt/1 and set aside; `table.py`: the
