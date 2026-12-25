@@ -749,7 +749,7 @@ dictations only: the pause still stops all other capture.
 
 Téo, on 0.29.0: « des fois les dictées elles bug un peu, genre c'est pas
 instantané », « je peux pas copier », « des fois je clique sur des boutons
-et ça annule ». Measured on his Mac under a load of 48 to 73: one dictation
+et ça annule ». Measured on their Mac under a load of 48 to 73: one dictation
 lost whole (nothing pasted, no row), `api.dictation.start` 2,512 ms and
 `api.dictation.stop` 4,667 ms where they take 2 to 4 ms, and 105 to 875 ms
 on four of the day's twenty others. Release to text was 0.06 to 0.5 s
@@ -770,10 +770,24 @@ either.
   starved queue has not written the tail and the drained ring yet, so the
   file's length then is short too) and whether a zone's hold came in the
   tail; and while it runs it always answers (a stalled microphone ends the
-  tail after 1.5 s). Only when it refuses the stop or stays silent that long
-  is the text made from what the file holds (its length, never the last
-  progress), and it stays on the Mac (no Claude cleanup), as before without
-  the helper's word.
+  tail after 1.5 s). A request not acked within the client's 10 s is late
+  (`HelperLate`), never taken for a refusal: a late start keeps its
+  dictation, a late stop keeps waiting for `dictation.stopped`. Only when
+  the helper refuses, goes away (even after it acked the stop) or stays
+  silent that long is the text made from what the file holds (its length,
+  never the last progress), and it stays on the Mac (no Claude cleanup), as
+  before without the helper's word.
+- **A dictation released never blocks the next.** Once its stop is sent, it
+  leaves core's current dictation and waits for its `dictation.stopped`
+  under its id (its timer, a cancel, a deletion, core closing and
+  `overtaken` find it there): the next press starts at once. In the helper,
+  a `dictation.start` during a released dictation's tail ends that one there
+  (`stopped`, reason `stop`) and starts the new one: the first keeps the
+  shortest tail (200 ms), the second takes the rest of the microphone's
+  pre-roll, so nothing is in both files and nothing is lost between them
+  (tested on the spool's samples). A start while one still records is
+  refused, as before, and core closes the capsule the key's helper opened
+  for it.
 - **A text too slow, or none, goes to Dictées.** From the helper's word, the
   text is waited for `ENGINE_PATIENCE_MS` (10 s) plus a quarter of the
   audio's length (10 min of audio: 160 s more), so a long dictation on a
@@ -809,8 +823,10 @@ either.
   helper's own `speechHeard` says nothing was heard (Fn+←, ⌥-click), never
   on what core received, which a late helper leaves short. A press too short
   is nothing, as before. In tap mode, ⌥A while dictating hands-free is
-  typing, as before. Before the threshold a click no longer spoils Fn, which
-  is not how one clicks; ⌥, ⌘, ⇧ and ⌃ alone stay careful. `other-key`,
+  typing, as before. A click no longer spoils Fn, which is not how one
+  clicks: not before its threshold, not in the press that locks hands-free,
+  not in the press that ends it in tap mode. ⌥, ⌘, ⇧ and ⌃ alone stay
+  careful (a click with ⌥ is ⌥-click). `other-key`,
   `clickKeeps`, the indicator's `speechHeard` and « Annulée : touche ou
   clic » are gone.
 - **« Copier » wherever a text is shown in Dictées.** What « Transcrire »
@@ -840,6 +856,24 @@ before, 1.35 to 1.44 s after), 11 MB both: within noise, as nothing changes
 at rest. The model's own time could not be measured on this
 Mac (no Parakeet file on it), so release to text above is the helper's part
 and core's.
+
+**Known limit: a slow tap.** The priority cannot shorten a call that waits
+in coreaudiod, and the engine queue is serial: a `dictation.start` or a
+`dictation.stop` that arrives while a tap is being built waits for it. With
+the fake hardware's `createProcessTap` taking 2.5 s and the tap's rebuild
+begun 50 ms before each request (`slow-tap-bench-tests.swift`,
+`SONDINE_BENCH_TAP=1`, 10 trials, median / worst):
+
+| Load      | start → ack   | stop → ack    |
+| --------- | ------------- | ------------- |
+| none      | 2,591 / 2,597 | 2,588 / 2,596 |
+| 87 to 133 | 2,511 / 2,582 | 2,535 / 2,638 |
+
+Nothing is lost then: the stop is waited for, and the microphone's ring
+(10 s) keeps what was said during the call, which the queue drains into the
+file once it returns (the pre-roll is from before the call). But the capsule
+and its sound wait that long. Building taps off the
+engine queue is the way out that loses nothing; it is left for later.
 
 ## Consequences
 

@@ -16,7 +16,13 @@ extension CaptureEngine {
 
     func startDictation(requestId: String, dictationId: String, path: String) {
         let reject = { (code: ErrorCode, message: String) in self.emit(.error(code, message, replyTo: requestId)) }
-        guard dictation == nil else { return reject(.requestRejected, "A dictation is already recording.") }
+        // One released, in its tail: it ends now and the new one starts (amended 2026-12-25). One
+        // that still records is refused.
+        var handedOver: Int?
+        if let previous = dictation {
+            guard previous.stopRequested != nil else { return reject(.requestRejected, "A dictation is already recording.") }
+            handedOver = endTail(of: previous)
+        }
         guard let config, captureAllowed else {
             return reject(.requestRejected, "The microphone cannot open now (not configured, asleep, or another user's session).")
         }
@@ -93,6 +99,12 @@ extension CaptureEngine {
             isPrivate = false
             preRoll = processor.preRoll?.contents ?? []
             listenStart = processor.preRollStart ?? ClockPoint(hostTicks: anchor.hostTicks, continuousNs: anchor.continuousNs)
+            // After a dictation ended in its tail: only what its file does not hold.
+            if let handedOver, handedOver < preRoll.count {
+                preRoll = Array(preRoll.suffix(handedOver))
+                listenStart = processor.clockPoint(sample: processor.nextSampleIndex - Int64(handedOver))
+                    ?? ClockPoint(hostTicks: anchor.hostTicks, continuousNs: anchor.continuousNs)
+            }
         }
         let recording = DictationRecording(
             id: dictationId, trackKey: trackKey, isPrivate: isPrivate, source: source, file: file,
@@ -121,6 +133,26 @@ extension CaptureEngine {
         if let listenStart { emit(.listen(dictationListen(dictationId, .active, at: listenStart))) }
         emit(.ack(requestId))
         startDictationTimer(recording)
+    }
+
+    /// Ends a released dictation in its tail because the next one starts. Of the live track's
+    /// pre-roll, the next takes the samples this file never got and the newest of its tail past
+    /// the shortest tail: the count returned, none when the two did not hear the same samples.
+    private func endTail(of previous: DictationRecording) -> Int {
+        var handedOver = 0
+        if case .track(let processor) = previous.source, !previous.isPrivate, let stop = previous.stopRequested,
+           mic?.processor === processor, !processor.discardInput {
+            let ring = Int64(processor.preRoll?.count ?? 0)
+            let tail = previous.samples - stop.samples
+            var give = max(0, min(tail - DictationRecording.minimumTail, ring - previous.skipped))
+            if (try? previous.giveBack(give)) == nil { give = 0 }
+            handedOver = Int(max(0, min(ring, previous.skipped + give)))
+            if previous.listenStart != nil, let end = processor.clockPoint(sample: processor.nextSampleIndex - Int64(handedOver)) {
+                previous.listenEnd = end
+            }
+        }
+        finishDictation(previous.reachedLimit ? .limit : .stop)
+        return handedOver
     }
 
     func stopDictation(requestId: String, dictationId: String) {

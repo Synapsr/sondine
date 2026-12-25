@@ -289,8 +289,9 @@ final class DictationController {
             let before = gesture.state
             // Something else came with the key: the helper's ear says whether anything was said.
             let spoiled = !pressClean()
-            // Whether a press may start (tap mode) or lock; a recording ends whatever came.
-            let clean = gesture.recording ? !spoiled : startable
+            // A hold ends whatever came; a lock, a tap's start or its end are judged as a start
+            // is: a click does not spoil Fn, it spoils ⌥ or ⌘.
+            let clean = startable
             let action = gesture.release(at: now, clean: clean)
             self.gesture = gesture
             // Nothing started, no sound: said, so the misses can be counted.
@@ -311,12 +312,10 @@ final class DictationController {
         press?.clean(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes) ?? false
     }
 
-    /// Clean enough to start: a click does not spoil Fn, which is not how one clicks.
+    /// Clean as this key's press is judged (to start, lock, or end in tap mode): a click does
+    /// not spoil Fn, which is not how one clicks.
     private func pressStartable() -> Bool {
-        press?.clean(
-            keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes,
-            clicksCount: pressKey.map { !EarlyAnswer.applies(to: $0) } ?? true
-        ) ?? false
+        press?.clean(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes, for: pressKey) ?? false
     }
 
     /// How many keys the session has seen go down: read twice, compared. No keystroke is seen.

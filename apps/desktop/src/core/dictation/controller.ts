@@ -76,6 +76,15 @@ export interface DictationModelInfo {
   readonly retired: boolean;
 }
 
+/**
+ * The helper has not answered a dictation's request in time, but is still
+ * there: late, never taken for a refusal (amended 2026-12-25). A refusal or
+ * the helper gone is any other error.
+ */
+export class HelperLate extends Error {
+  override readonly name = "HelperLate";
+}
+
 export interface DictationHelper {
   start(id: string, path: string): Promise<void>;
   stop(id: string): Promise<void>;
@@ -195,6 +204,12 @@ export class DictationController {
   #last: Delivered | null = null;
   /** Dictations stopped, their text still being made: still cancelled or forgotten. */
   readonly #finishing = new Set<Current>();
+  /**
+   * Released, waiting for the helper's `dictation.stopped`: no longer
+   * `#current`, so the next press starts while the helper ends it (amended
+   * 2026-12-25).
+   */
+  readonly #stopping = new Map<string, Current>();
   /** « Refaire » under way, by the time it reads: a deletion over it drops it, unsent and uncopied. */
   readonly #redoing = new Set<{
     readonly fromMs: number;
@@ -233,7 +248,14 @@ export class DictationController {
 
   /** A dictation is heard, or its text still being made: the queue's in-use engines wait (ADR 067). */
   active(): boolean {
-    return this.#current !== null || this.#finishing.size > 0;
+    return this.#current !== null || this.#stopping.size > 0 || this.#finishing.size > 0;
+  }
+
+  /** The dictation recording or released under this id, waiting for the helper's end. */
+  #recordingOrStopping(id: string): Current | null {
+    const current = this.#current;
+    if (current?.id === id) return current;
+    return this.#stopping.get(id) ?? null;
   }
 
   status(): DictationStatus {
@@ -304,8 +326,11 @@ export class DictationController {
   async start(id: string): Promise<void> {
     const settings = this.#deps.settings();
     if (!settings.enabled) return;
+    // One still recording (its release never came): refused, and the capsule
+    // the key's helper opened for this one closes, so it never waits.
     if (this.#current !== null) {
       this.#log("dictation.busy", {});
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       return;
     }
     const engine = this.#deps.engineFor(settings.model);
@@ -367,6 +392,11 @@ export class DictationController {
     try {
       await this.#deps.helper.start(id, path);
     } catch (error) {
+      // Late is waited for: its `dictation.started` comes, or its stop ends it from the file.
+      if (error instanceof HelperLate) {
+        this.#log("dictation.start-late", {});
+        return;
+      }
       if (this.#current !== current) return;
       this.#current = null;
       rmSync(path, { force: true });
@@ -382,8 +412,8 @@ export class DictationController {
 
   /** The helper started writing: whether it is private (a pause or a hold). */
   started(id: string, isPrivate: boolean, held = false): void {
-    const current = this.#current;
-    if (current?.id === id) {
+    const current = this.#recordingOrStopping(id);
+    if (current !== null) {
       current.private ||= isPrivate;
       current.held ||= held;
       // A pause, not a zone's hold: kept all the same (Téo, 2026-12-10).
@@ -410,8 +440,8 @@ export class DictationController {
     speech = false,
     held = false,
   ): void {
-    const current = this.#current;
-    if (current?.id !== id) return;
+    const current = this.#recordingOrStopping(id);
+    if (current === null) return;
     current.held ||= held;
     if (current.stopped) return;
     current.private ||= isPrivate;
@@ -442,6 +472,8 @@ export class DictationController {
     if (current?.id !== id || current.stopped) return;
     current.stopped = true;
     current.spoiled = spoiled;
+    this.#current = null;
+    this.#stopping.set(id, current);
     // The pass starts on what was said while the helper records its tail.
     current.session.release();
     this.#deps.post({ kind: "indicator", id, phase: "transcribing" });
@@ -449,9 +481,19 @@ export class DictationController {
     current.stopTimer = setTimeout(() => this.#endWithoutHelper(current), STOPPED_PATIENCE_MS);
     try {
       await this.#deps.helper.stop(id);
-    } catch {
-      this.#endWithoutHelper(current);
+    } catch (error) {
+      // Late: its `dictation.stopped` is still waited for. Refused, or the helper gone: now.
+      if (error instanceof HelperLate) this.#log("dictation.stop-late", {});
+      else this.#endWithoutHelper(current);
     }
+  }
+
+  /**
+   * The helper went away: what it was ending will never be said, so each
+   * released dictation is made from its file now, not after the patience.
+   */
+  helperGone(): void {
+    for (const current of this.#stopping.values()) this.#endWithoutHelper(current);
   }
 
   /**
@@ -460,7 +502,7 @@ export class DictationController {
    * leaves short, or at 0), and stays on this Mac.
    */
   #endWithoutHelper(current: Current): void {
-    if (this.#current !== current) return;
+    if (this.#stopping.get(current.id) !== current) return;
     this.#log("dictation.helper-silent", { samples: current.samples });
     void this.stopped(current.id, fileSamples(current.path), true, "stop", false, false, false);
   }
@@ -475,9 +517,10 @@ export class DictationController {
     /** From the helper itself; false when core ends it on its own, its privacy then unknown. */
     told = true,
   ): Promise<void> {
-    const current = this.#current;
-    if (current?.id !== id) return;
-    this.#current = null;
+    const current = this.#recordingOrStopping(id);
+    if (current === null) return;
+    if (this.#current === current) this.#current = null;
+    this.#stopping.delete(id);
     current.told = told;
     current.private ||= isPrivate;
     current.held ||= held;
@@ -714,11 +757,12 @@ export class DictationController {
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       return;
     }
-    const current = this.#current;
-    if (current?.id !== id) return;
-    this.#current = null;
+    const current = this.#recordingOrStopping(id);
+    if (current === null) return;
+    if (this.#current === current) this.#current = null;
+    this.#stopping.delete(id);
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
-    current.endedWallMs = this.#now();
+    current.endedWallMs ??= this.#now();
     const kept = reason === "escape" && current.heard && this.#keepable(current);
     current.dropped = !kept;
     if (!kept) current.session.cancel();
@@ -989,6 +1033,9 @@ export class DictationController {
     }
     const current = this.#current;
     if (current !== null && said(current)) void this.cancel(current.id);
+    for (const entry of this.#stopping.values()) {
+      if (said(entry)) void this.cancel(entry.id);
+    }
     for (const redo of this.#redoing) {
       if (redo.toMs >= fromMs && redo.fromMs < toMs) redo.stop.abort();
     }
@@ -1001,6 +1048,7 @@ export class DictationController {
   async close(): Promise<void> {
     const current = this.#current;
     if (current !== null) await this.cancel(current.id);
+    for (const entry of this.#stopping.values()) await this.cancel(entry.id);
     // Core is closing: what was being made goes nowhere, and every engine goes now.
     // Their transcription may still run: their files go now, not when it ends.
     for (const entry of this.#finishing) {
@@ -1026,7 +1074,7 @@ export class DictationController {
     if (this.#unloadTimer !== null) clearTimeout(this.#unloadTimer);
     this.#unloadTimer = null;
     // A dictation uses it now: asked again after the usual wait.
-    if (this.#current !== null || this.#finishing.size > 0) {
+    if (this.active()) {
       this.#unloadTimer = setTimeout(() => this.#unloadNow(), KEEP_LOADED_MS);
       this.#unloadTimer.unref?.();
       return;

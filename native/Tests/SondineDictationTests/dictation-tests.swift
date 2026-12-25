@@ -616,6 +616,41 @@ struct DictationGestureTests {
         #expect(gesture.tick(at: 10.3, clean: press.clean(keyDowns: 100, clicks: 41, posted: 3, clicksCount: false)) == .start)
     }
 
+    @Test func aClickDuringFnsLockingPressStillLocks() {
+        // Hands-free: Fn tapped, then held again with a click before its release.
+        let press = PressMarks(keyDowns: 100, clicks: 40, posted: 3, dirty: false)
+        let clicked = { (key: SoloKey) in press.clean(keyDowns: 100, clicks: 41, posted: 3, for: key) }
+        var fn = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = fn.press(at: 10, clean: true)
+        _ = fn.release(at: 10.1, clean: true)
+        #expect(fn.press(at: 10.3, clean: true).action == .start)
+        #expect(fn.release(at: 10.6, clean: clicked(.fn)) == nil)
+        #expect(fn.state == .latched(since: 10.3, held: false))
+        // ⌥ stays careful: a click with it is ⌥-click, and the release ends it.
+        var option = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = option.press(at: 10, clean: true)
+        _ = option.release(at: 10.1, clean: true)
+        #expect(option.press(at: 10.3, clean: true).action == .start)
+        #expect(option.release(at: 10.6, clean: clicked(.rightOption)) == .stop)
+    }
+
+    @Test func aClickDuringFnsEndingPressStillEndsInTapMode() {
+        let press = PressMarks(keyDowns: 100, clicks: 40, posted: 3, dirty: false)
+        let clicked = { (key: SoloKey) in press.clean(keyDowns: 100, clicks: 41, posted: 3, for: key) }
+        var fn = DictationGesture(mode: .tap, trigger: .key)
+        _ = fn.press(at: 10, clean: true)
+        #expect(fn.release(at: 10.1, clean: true) == .start)
+        _ = fn.press(at: 12, clean: true)
+        #expect(fn.release(at: 12.1, clean: clicked(.fn)) == .stop)
+        // ⌥-click while dictating hands-free with ⌥: typing, it goes on.
+        var option = DictationGesture(mode: .tap, trigger: .key)
+        _ = option.press(at: 10, clean: true)
+        #expect(option.release(at: 10.1, clean: true) == .start)
+        _ = option.press(at: 12, clean: true)
+        #expect(option.release(at: 12.1, clean: clicked(.rightOption)) == nil)
+        #expect(option.recording)
+    }
+
     @Test func oneKeyTapActsAtACleanRelease() {
         var gesture = DictationGesture(mode: .tap, trigger: .key)
         #expect(gesture.press(at: 10, clean: true) == (nil, nil))

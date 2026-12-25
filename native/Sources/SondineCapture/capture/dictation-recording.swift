@@ -99,6 +99,16 @@ final class DictationFile {
         pending.removeAll(keepingCapacity: true)
     }
 
+    /// Cuts the file to its first `samples`, written or not.
+    func truncate(toSamples samples: Int64) throws {
+        try flush()
+        guard fd >= 0 else { return }
+        let bytes = off_t(samples * 2)
+        guard ftruncate(fd, bytes) == 0, lseek(fd, bytes, SEEK_SET) >= 0 else {
+            throw FileError(description: "cannot cut the dictation file: \(String(cString: strerror(errno)))")
+        }
+    }
+
     func close() {
         guard fd >= 0 else { return }
         Darwin.close(fd)
@@ -160,6 +170,9 @@ final class DictationRecording {
     private(set) var reachedLimit = false
     /// The tail is complete: nothing more is written.
     private(set) var tailDone = false
+    /// Samples that came once the tail was complete, not written: the newest of the microphone's
+    /// pre-roll that this file does not hold.
+    private(set) var skipped: Int64 = 0
     var timer: DispatchSourceTimer?
 
     private var gate = EnergyGate(parameters: DictationRecording.gateParameters)
@@ -193,8 +206,9 @@ final class DictationRecording {
 
     /// Writes samples, 10 ms frame by frame so the tail ends where it should.
     func append(_ view: UnsafeBufferPointer<Int16>) {
-        guard !tailDone, let base = view.baseAddress else { return }
+        guard let base = view.baseAddress else { return }
         var offset = 0
+        defer { skipped += Int64(view.count - offset) }
         while offset < view.count, !tailDone {
             let take = min(LogEnergyEnvelope.frameSamples - frameFill, view.count - offset)
             let piece = UnsafeBufferPointer(start: base + offset, count: take)
@@ -231,6 +245,14 @@ final class DictationRecording {
         guard stopRequested == nil else { return }
         stopRequested = (samples, nowNs)
         reachedLimit = limit
+    }
+
+    /// Gives the newest `count` samples of its tail to the next dictation, which takes them as
+    /// its pre-roll: the file ends where the next one begins, nothing in both.
+    func giveBack(_ count: Int64) throws {
+        guard count > 0, let stop = stopRequested, samples - count >= stop.samples else { return }
+        try file.truncate(toSamples: samples - count)
+        samples -= count
     }
 
     /// RMS of the samples written since the last call, 0 to 1.

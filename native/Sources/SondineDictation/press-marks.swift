@@ -43,6 +43,17 @@ public struct PressMarks: Equatable, Sendable {
         return nowPosted != posted || onlyEscapes(keyDowns: now, escapes: nowEscapes)
     }
 
+    /// Clean as a press of `key` is judged, for its start, its lock and its end: a click does
+    /// not spoil Fn, which is not how one clicks; it spoils ⌥ or ⌘ (⌥-click, ⌘-click).
+    public func clean(
+        keyDowns now: UInt32, clicks nowClicks: UInt32, posted nowPosted: Int, escapes nowEscapes: Escapes = Escapes(), for key: SoloKey?
+    ) -> Bool {
+        clean(
+            keyDowns: now, clicks: nowClicks, posted: nowPosted, escapes: nowEscapes,
+            clicksCount: key.map { !EarlyAnswer.applies(to: $0) } ?? true
+        )
+    }
+
     /// The keys that went down since were ⎋ alone, or none.
     private func onlyEscapes(keyDowns now: UInt32, escapes nowEscapes: Escapes) -> Bool {
         let typed = now &- keyDowns

@@ -76,6 +76,8 @@ public final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
         var tones: [HALObjectID: Tone] = [:]
         var calls: [String: Int] = [:]
         var failing: Set<String> = []
+        /// Seconds each call of an operation takes, as a slow coreaudiod would (measurements).
+        var delays: [String: Double] = [:]
         var log: [String] = []
     }
 
@@ -264,6 +266,12 @@ public final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
         state.withLock { state in
             if failing { state.failing.insert(operation) } else { state.failing.remove(operation) }
         }
+    }
+
+    /// Makes every call of `operation` take `seconds` (0: as fast as before), outside the lock,
+    /// as a slow `createProcessTap` blocks its caller (ADR 056's known limit).
+    public func delay(_ operation: String, by seconds: Double) {
+        state.withLock { $0.delays[operation] = seconds > 0 ? seconds : nil }
     }
 
     // MARK: IO driving
@@ -593,7 +601,8 @@ public final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
     // MARK: Private
 
     private func record<T>(_ operation: String, _ body: (inout State) throws -> T) throws -> T {
-        try state.withLock { state in
+        if let seconds = state.withLock({ $0.delays[operation] }) { Thread.sleep(forTimeInterval: seconds) }
+        return try state.withLock { state in
             state.calls[operation, default: 0] += 1
             if state.failing.contains(operation) { throw HALError(operation, status: Int32(bitPattern: fourCharCode("fake"))) }
             return try body(&state)

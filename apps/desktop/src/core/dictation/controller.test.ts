@@ -17,7 +17,7 @@ import {
 } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictationToMain } from "../../shared/core-messages";
-import { DictationController, readSamples, type PausedDictation } from "./controller";
+import { DictationController, HelperLate, readSamples, type PausedDictation } from "./controller";
 import { synthetic } from "./synthetic-audio";
 
 const OTHER = "0a1b2c3d-0000-4000-8000-000000000001";
@@ -799,5 +799,171 @@ describe("a dictation is never lost (2026-12-25)", () => {
     await controller.stop(OTHER);
     await controller.stopped(OTHER, 16_000, false, "stop");
     expect(posted.at(-1)).toEqual({ kind: "flash", id: OTHER, flash: "nothing-heard" });
+  });
+
+  /** Audio marked as its own: the engine says whose it read, and whether two met. */
+  function marked(marker: number): Int16Array {
+    const audio = synthetic([
+      ["speech", 1_500],
+      ["silence", 300],
+    ]);
+    for (let i = 0; i < audio.length; i += 400) audio[i] = marker;
+    return audio;
+  }
+  const whose: AsrEngine = {
+    ...engine(""),
+    transcribe: async (request) => {
+      const first = request.samples.includes(12_345);
+      const second = request.samples.includes(-12_345);
+      const text = first && second ? "Mélange." : first ? "Premier." : second ? "Second." : "";
+      return { ...(await engine(text).transcribe(request)), text };
+    },
+  };
+
+  /** A helper that answers each stop after `stopMs`, and writes each dictation's own audio. */
+  function twoHelper(stopMs: number) {
+    const said: string[] = [];
+    return {
+      said,
+      helper: {
+        start: async (id: string, path: string) => {
+          said.push(`start ${id}`);
+          writeFileSync(path, pcm(marked(id === ID ? 12_345 : -12_345)));
+        },
+        stop: async (id: string) => {
+          await new Promise((resolve) => setTimeout(resolve, stopMs));
+          said.push(`stop ${id}`);
+        },
+        cancel: async (id: string) => {
+          said.push(`cancel ${id}`);
+        },
+      },
+    };
+  }
+
+  it.each([
+    ["during the tail", 0],
+    ["while the helper is 5 s late", 5_000],
+  ])("starts a second press %s, and both texts come, each of its own audio", async (_, lateMs) => {
+    const two = twoHelper(lateMs);
+    const { controller, posted, recorded } = setup({}, undefined, {
+      helper: two.helper,
+      engineFor: () => whose,
+    });
+    const length = marked(0).length;
+    await controller.start(ID);
+    controller.started(ID, false);
+    void controller.stop(ID);
+    await pass(0);
+    // The first still waits for its `dictation.stopped`: the next press starts all the same.
+    await controller.start(OTHER);
+    expect(two.said.filter((line) => line.startsWith("start"))).toEqual([
+      `start ${ID}`,
+      `start ${OTHER}`,
+    ]);
+    expect(posted).toContainEqual({ kind: "indicator", id: OTHER, phase: "recording", level: 0 });
+    await pass(lateMs);
+    // The helper ends the first as it starts the second, then the second runs.
+    await controller.stopped(ID, length, true, "stop");
+    controller.started(OTHER, false);
+    void controller.stop(OTHER);
+    await pass(lateMs);
+    await controller.stopped(OTHER, length, true, "stop");
+    await pass(0);
+    const texts = posted.flatMap((message) => (message.kind === "deliver" ? [message.text] : []));
+    // The first was overtaken: kept, not pasted; the second pasted.
+    expect(texts).toEqual(["Second."]);
+    controller.delivered(OTHER, "pasted", null);
+    expect(recorded.map((entry) => [entry.uid, entry.text])).toEqual([
+      [ID, "Premier."],
+      [OTHER, "Second."],
+    ]);
+  });
+
+  it("closes the capsule of a press refused while another still records", async () => {
+    const { controller, posted, helper } = setup();
+    await controller.start(ID);
+    controller.started(ID, false);
+    await controller.start(OTHER);
+    expect(helper).toEqual([`start ${ID}`]);
+    expect(posted.at(-1)).toEqual({ kind: "indicator", id: OTHER, phase: "hidden" });
+  });
+
+  it("waits on for a stop whose ack is late (HelperLate), and pastes what the helper says", async () => {
+    const audio = synthetic([
+      ["speech", 1_500],
+      ["silence", 300],
+    ]);
+    const { controller, posted } = setup({}, undefined, {
+      helper: {
+        start: async (_id, path) => writeFileSync(path, pcm(audio)),
+        stop: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10_000));
+          throw new HelperLate("dictation.stop");
+        },
+        cancel: async () => undefined,
+      },
+    });
+    await controller.start(ID);
+    controller.started(ID, false);
+    // The file holds a word more than the helper will say: what is pasted is the helper's.
+    void controller.stop(ID);
+    await pass(10_500);
+    expect(deliveries(posted)).toEqual([]);
+    expect(posted.at(-1)).toEqual({ kind: "indicator", id: ID, phase: "transcribing" });
+    await pass(1_500);
+    await controller.stopped(ID, audio.length, true, "stop");
+    await pass(0);
+    expect(deliveries(posted)).toEqual([expect.objectContaining({ id: ID, output: "paste" })]);
+  });
+
+  it("keeps a dictation whose start ack is late (HelperLate), and pastes it", async () => {
+    const audio = synthetic([
+      ["speech", 1_500],
+      ["silence", 300],
+    ]);
+    const { controller, posted } = setup({}, undefined, {
+      helper: {
+        start: async (_id, path) => {
+          writeFileSync(path, pcm(audio));
+          await new Promise((resolve) => setTimeout(resolve, 10_000));
+          throw new HelperLate("dictation.start");
+        },
+        stop: async () => undefined,
+        cancel: async () => undefined,
+      },
+    });
+    const starting = controller.start(ID);
+    await pass(10_000);
+    await starting;
+    expect(posted.filter((message) => message.kind === "flash")).toEqual([]);
+    // Its `dictation.started`, later still, is its own, not an unknown one.
+    controller.started(ID, false);
+    await controller.stop(ID);
+    await controller.stopped(ID, audio.length, true, "stop");
+    await pass(0);
+    expect(deliveries(posted)).toEqual([expect.objectContaining({ id: ID, output: "paste" })]);
+  });
+
+  it("ends from its file at once when the helper goes away after acking the stop", async () => {
+    const audio = synthetic([
+      ["speech", 1_500],
+      ["silence", 300],
+    ]);
+    const { controller, posted } = setup({}, undefined, {
+      helper: {
+        start: async (_id, path) => writeFileSync(path, pcm(audio)),
+        stop: async () => undefined,
+        cancel: async () => undefined,
+      },
+    });
+    await controller.start(ID);
+    controller.started(ID, false);
+    await controller.stop(ID);
+    await pass(1_000);
+    expect(deliveries(posted)).toEqual([]);
+    controller.helperGone();
+    await pass(0);
+    expect(deliveries(posted)).toEqual([expect.objectContaining({ id: ID, output: "paste" })]);
   });
 });
