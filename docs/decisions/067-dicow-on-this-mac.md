@@ -280,7 +280,11 @@ transcribes with it (Téo, 2026-12-22).
   counts them too, never a word. Without
   `words`, or with an empty array, the output is the same byte for byte
   (checked on the 606 French requests of the bench). Measured in
-  `bench/results/dicow-vocabulary-prompt-2026-12-24.md`.
+  `bench/results/dicow-vocabulary-prompt-2026-12-24.md`: with 20 words the
+  guards decoded again 1 line of 16 meeting slices, 2 lines and 3 voices of
+  376 VoxPopuli cuts and 18 voices of 214 traces; 1 cut under half instead
+  of `prompt/2`'s 4, no trace emptied instead of 4, +10.4 % time on the
+  meetings; in Japanese (120 FLEURS utterances), no guard fired.
 - **Word times.** DTW on large-v3's ten alignment heads, never the turbo
   heads in DiCoW's `generation_config.json` (they give 818 ms median),
   clamped to its segment. A token's boundaries sit halfway between its DTW

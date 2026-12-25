@@ -198,7 +198,10 @@ said; a user's list is not. So the engine on this Mac now hears it.
   committed before the figures: on VoxPopuli's French cuts with a name, the
   names found went from 74.2 % to 83.4 % with 20 words and 82.0 % with 50,
   with no name invented in meetings, VoxPopuli or traces, and the text around
-  them as today (WER outside names −0.03 point, tcpWER +0.20).
+  them as today (WER outside names −0.03 point, tcpWER +0.20). With the
+  worker's guards against lost speech (`prompt/3`, ADR 067): 83.7 %, none
+  invented, WER outside names −0.46 point, tcpWER +0.25, 1 short cut of 376
+  and no trace emptied, +10.4 % time on the meetings.
 - **Nothing of the words is kept or told** but counts: the run's
   `engine_config` says how many were given and kept, the prompt's tokens and
   what the echo guard did (ADR 067), never a word. No log, no diagnostic, and
