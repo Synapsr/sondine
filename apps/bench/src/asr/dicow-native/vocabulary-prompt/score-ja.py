@@ -22,7 +22,7 @@ for name, run in (("none", none), ("20", words)):
     for i, x in run.items():
         r = norm(refs[i]); h = norm(x.get("text", "")); e += edits(r, h); n += len(r)
         lang[tuple(x.get("languages", []))] += 1
-        for k in ("again", "hollow", "hollow_kept", "uncovered", "uncovered_added"):
+        for k in ("again", "hollow", "hollow_kept", "thin", "thin_kept"):
             v = x.get("words", {}).get(k, 0); g[k] += v; g[k + "_utterances"] += v > 0
         changed += x.get("text") != none[i].get("text")
     out[name] = {"utterances": len(run), "cer": round(100 * e / n, 2), "languages": {"+".join(k): v for k, v in lang.items()},

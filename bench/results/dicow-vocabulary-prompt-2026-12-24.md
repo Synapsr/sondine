@@ -461,6 +461,8 @@ was dropped with prompt/1 (above).
   moved by 80 % from one round to the other; +10.4 % is near the bound.
 - Japanese is read speech, one voice: the hollow line was not seen there,
   so the guard's tokens a second are checked against false alarms only.
+  It was measured with prompt/3; prompt/4's uncovered speech counts
+  seconds, not tokens, and was not run in Japanese.
 - The echo guard is built and tested without a model, and ran once here.
 - The uncovered-speech guard was chosen on the maintainer's 44-minute case
   and prompt/2's cuts: the public data, slices or whole meetings, never
