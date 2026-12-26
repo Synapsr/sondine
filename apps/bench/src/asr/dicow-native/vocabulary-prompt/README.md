@@ -28,7 +28,8 @@ cp apps/bench/src/asr/dicow-native/vocabulary-prompt/* "$DICOW_BENCH_ROOT/dicow-
 - `jobs.py`, `batch.py`, `queue.sh`: one condition, a batch per corpus, under
   the shared DiCoW lock and a load under 20.
 - `plan.sh` (prompt/1), `rest.sh` (what was left of it), `plan2.sh`
-  (prompt/2), `plan3.sh` (prompt/3): the runs, in the order they were made.
+  (prompt/2), `plan3.sh` (prompt/3), `plan6.sh` (prompt/4) and `plan7.sh`
+  (time on whole meetings): the runs, in the order they were made.
 - `prepare-ja.py`, `plan-ja.sh`, `score-ja.py`: Japanese (FLEURS ja_jp, 120
   utterances), prompt/3's guards on a language without spaces.
 - `prepare-whole.py`, `plan5.sh`, `whole.py`: 4 SUMM-RE meetings sent whole,

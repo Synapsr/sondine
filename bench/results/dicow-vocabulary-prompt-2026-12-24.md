@@ -308,10 +308,10 @@ these runs, under the DiCoW lock. All French requests: 16 meeting slices
 (1.33 h), 376 VoxPopuli cuts with a name (1.29 h), 214 traces. « Today » is
 the same worker without words.
 
-**Without words, the same output.** The three workers (`prompt/1`'s,
-`prompt/2`'s and `prompt/3`'s) against the earlier study's worker: the 606
-French requests are the same member for member (time aside), and the 141
-English ones with the first two.
+**Without words, the same output.** The four workers (`prompt/1`'s to
+`prompt/4`'s) against the earlier study's worker: the 606 French requests are
+the same member for member (time aside), and the 141 English ones with the
+first two.
 
 | Prompt, words  | Names found (VoxPopuli) | Invented: meetings, VoxPopuli, traces | WER outside names | tcpWER  | Cuts under half, traces emptied | Same voice | Loop events |
 | -------------- | ----------------------- | ------------------------------------- | ----------------- | ------- | ------------------------------- | ---------- | ----------- |
@@ -323,6 +323,7 @@ English ones with the first two.
 | prompt/2, 50   | 82.0 %                  | 0, 1, 0                               | 10.33 %           | 32.96 % | 5, 6                            | 99.93 %    | 1           |
 | prompt/2, 100² | 80.6 %                  | 0, 2, 0                               | 10.27 %           | 33.16 % | 3, 8                            | 99.91 %    | 2           |
 | prompt/3, 20   | 83.7 %                  | 0, 0, 0                               | 9.83 %            | 32.98 % | 1, 0                            | 99.94 %    | 0           |
+| prompt/4, 20   | 83.6 %                  | 0, 0, 0                               | 9.76 %            | 32.98 % | 1, 0                            | 99.94 %    | 0           |
 
 ¹ VoxPopuli: 328 of the 376 cuts (its batch stopped when the queue was cut
 short once prompt/1 had failed); against today on the same 328, 73.7 % and
@@ -356,6 +357,22 @@ first 10 s or on a quiet voice; the median word start stays at 40 ms, no
 language changed, no loop event; the meetings lost no word; the WER on
 traces 46.75 % against 45.68 % today (47.01 % with prompt/2).
 
+**prompt/4, 20 words** (2026-12-25 and 26). **The loss**: no stretch of 2 s
+or more lost on the meeting slices, VoxPopuli or the traces, nor on the 4
+whole meetings with either order of the list; prompt/3 lost none there
+either, on this data, so it does not show the defect the coordinating thread
+found. The uncovered-speech guard decoded again 2 stretches of the 16 meeting
+slices (no line came out), 3 of the 376 VoxPopuli cuts (each gave lines) and
+18 trace voices of 214 (4 gave lines: the 4 traces prompt/2 emptied, today's
+text again), and none on the whole meetings; the echo guard none; the hollow
+line as with prompt/3. On the 9 cases the guards were built for, the cut of
+1.5 s and « Dawnay » stay; « Boutonnet… » and « Je cite… » come back by the
+uncovered speech (39 of today's 39 words, and 12 of 20). The cuts and
+traces under half are prompt/3's. **Whole meetings** (1.34 h): 15,773 and
+15,803 words with the list in either order against 15,833 without, no word
+of the list written (none is said), 1 hollow line kept in each. The text
+with prompt/4 is prompt/3's there, the new guard having fired nowhere.
+
 **Cost** (`timing.py`, prompt/2, 22 requests taking turns, two rounds, peak
 memory of the worker): with 20 words, +3.8 % time on the meetings and −0.2 %
 on VoxPopuli, 1,936 MB against 1,901 MB; with 50, +12.0 % and −2.9 %, 1,964
@@ -367,6 +384,12 @@ against 1,905 MB; with 50, +21.9 % and +17.3 %; with 100, +12.4 % and +0.1 %.
 On the meetings that is mostly the spread of the machine, not the guards:
 the same slice without words took 60 s in one round and 108 s in the other,
 and the guards decoded again one line of the two slices with 20 words.
+**prompt/4** (`timing.py`): +2.0 % on the meetings and −6.7 % on VoxPopuli
+with 20 words, 1,938 MB against 1,903 MB. **Whole meetings** (2 of them,
+without words and with list `a` taking turns, none, a, a, none): +9.7 % on
+007a_ECRH (20 min) and +7.1 % on 024c_EBPH (21 min), +8.6 % together; peak
+memory within 20 MB. The whole meetings' own runs above, one after the
+other, gave +20 % to +39 % for the same work and are not the measure.
 
 **Order** (prompt/2, the list of 50 reversed, first halves): names 80.2 %
 against 81.0 %, WER outside names 10.94 % against 11.12 %, 0 invented
@@ -409,7 +432,15 @@ was dropped with prompt/1 (above).
    tcpWER +0.25; word start unchanged; 99.94 % same voice; no loop event; no
    language changed. Names found 83.7 % against 74.2 % (+9.5 points). In
    Japanese, no guard fired and the character error rate fell by 0.74 point:
-   no limit to report. The app's worker is prompt/3, with N = 20.
+   no limit to report.
+7. **prompt/4, 20** (its own rule, above): kept. No stretch of 3 s or more
+   lost (none of 2 s) on the slices, VoxPopuli, the traces and the 4 whole
+   meetings in both orders; 1 cut under half and no trace emptied; +2.0 %
+   time on the meetings, +8.6 % on whole meetings, +35 MB; none invented;
+   WER outside names −0.53 point; tcpWER +0.25; word start unchanged;
+   99.94 % same voice; no loop event; no language changed; without words
+   the same output on the 606 requests. Names found 83.6 % against 74.2 %.
+   The app's worker is prompt/4, with N = 20.
 
 ## What is fragile
 
@@ -431,3 +462,10 @@ was dropped with prompt/1 (above).
 - Japanese is read speech, one voice: the hollow line was not seen there,
   so the guard's tokens a second are checked against false alarms only.
 - The echo guard is built and tested without a model, and ran once here.
+- The uncovered-speech guard was chosen on the maintainer's 44-minute case
+  and prompt/2's cuts: the public data, slices or whole meetings, never
+  shows a stretch lost with prompt/3. Whether it takes back the 13.5 s and
+  23.3 s of that case is for the coordinating thread's replay to say.
+- Its 2 s let a shorter stretch go; today's lines leave none of 2 s
+  uncovered on the whole meetings, so a lower threshold would cost little,
+  but nothing here measured what it would take back.
