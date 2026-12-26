@@ -77,7 +77,7 @@ const dicow = (): AsrResult => ({
   provenance: {
     engineId: "dicow-v3.3-large-nemotron-diar",
     engineVersion: "1",
-    runtime: "sondine-dicow-worker 1 (whisper.cpp 1.8.3)",
+    runtime: "sondine-dicow-worker 2 (whisper.cpp 1.8.3)",
     adapterClass: "product",
     modelSha256: "0".repeat(64),
     config: { guardRetried: 0 },
@@ -127,7 +127,7 @@ describe("DiCoW's capitals and punctuation", () => {
       })),
     );
     expect(result.provenance.runtime).toBe(
-      "sondine-dicow-worker 1 (whisper.cpp 1.8.3), readable large",
+      "sondine-dicow-worker 2 (whisper.cpp 1.8.3), readable large",
     );
     expect(result.provenance.config).toEqual({ guardRetried: 0 });
     const [line] = lines(given.log);

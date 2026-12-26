@@ -15,6 +15,8 @@ keeps its consent rules. Amends ADR 066 (« No change to local macOS desktop
 yet »), ADR 018 (both rows: DiCoW is the default on every Mac), ADR 040
 (« Ce Mac » is DiCoW, or Nemotron from 32 GB), ADR 028 (« one heavy
 model » counts DiCoW) and ADR 016's admission (« When it starts » below).
+Amended 2026-12-24 (Téo: « oui »): the worker hears the user's words (« The
+user's words » below, ADR 046).
 
 ## Context
 
@@ -229,6 +231,71 @@ transcribes with it (Téo, 2026-12-22).
   retried, none cut, none left at 444 tokens; `Q8_0` 17.29 %, `Q5_0`
   17.55 % (0.26 pt above); the one meeting that rose is `012c_EBPZ` in
   `Q8_0`, +0.10 pt.
+- **The user's words** (ADR 046, « The engine hears the list »). Capability
+  `words: { max: 500 }`. The `transcribe` message may carry `"words"`, up to
+  500 strings of 1 to 100 bytes, never the process's arguments; a malformed
+  array is the protocol's `invalid_argument` (option `words`), with golden
+  fixtures beside the turns'. The worker's prompt (`prompt/4`'s, as `prompt/2`'s):
+  `<|startofprev|>`, each word with a space before it and a comma after it, a
+  period after the last (« Sondine, Localify. »), the separator tokenized
+  apart; the same on every window (`carry_initial_prompt`), nothing of the
+  window before (`n_max_text_ctx` the prompt's length). Whole words in the
+  order given until 223 tokens (`dicow_words_fit`), as whisper.cpp keeps no
+  more and would cut the start. At T ≥ 0.5, the loop guard's last tries,
+  whisper.cpp decodes without it. Bare words (`prompt/1`) lost speech: a
+  name alone for the sentence it opened, on 4 % of short cuts, and empty
+  traces.
+  **Echo guard**: a line made only of the prompt's words, matched whole,
+  case and the punctuation around each aside (`dicow_words_listed`), is
+  « listed »; one voice's listed lines, each within 3 s of the one before,
+  holding 3 such words or more, are that voice decoded again without the
+  prompt from 1 s before to 1 s after them, and the new lines whose middle
+  falls inside replace them. A word said once or twice stays. It runs after
+  the loop guard.
+  **Lost speech** with `prompt/2`, on the maintainer's 84 short recordings
+  tried by the coordinating thread with 20 words: names right 14 times
+  instead of 7 and none invented, but 2,846 words instead of 3,012, nearly
+  all from two lines that cover a whole stretch with almost nothing in it (21
+  words in 26.3 s where the same stretch has about 110 without the list; 6
+  words in 13.1 s instead of 44). Neither the echo guard nor the loop guard
+  sees them. A line of 4 s or more under 1 word a second flagged those two
+  and none of 357 short lines without the list, 2,300 and 2,306 lines of two
+  calls without and with a list, or 139 lines of a noisy conversation with
+  one. So two more guards follow the echo guard, only when the request had
+  words, each decoding a voice again without the prompt. **Hollow line**: a
+  line of 4 s or more under 1.5 text tokens a second (`dicow_line_hollow`;
+  Whisper's tokens, so that a language written without spaces counts too),
+  decoded again over its extent, the new lines whose middle falls inside
+  replacing it only when they hold more text tokens. **Uncovered speech**
+  (`prompt/4`): `prompt/3` had a « thin voice » guard instead (a voice with
+  no line, or under 1 text token a second of its turns, decoded again
+  whole), and the coordinating thread then found, on a conversation of 44
+  min, two stretches of one voice (13.5 s and 23.3 s, 147 words of 7,938
+  without the list) with no line at all, of any voice, while that voice had
+  lines before and after. The patch's loop skips a voice's window whose
+  first token is `<|endoftext|>`, and whisper.cpp what is left of a window
+  that ends on a single timestamp: with the prompt, either can leave speech
+  without a line. Rather than change the patch (its sha256, its output
+  without words), the worker looks at the result: a voice's turns joined
+  across silences of 0.5 s or less, minus the extent of its lines
+  (`dicow_uncovered`); each stretch left of 2 s or more, or of 0.3 s when
+  the voice has no line at all, is decoded again over its extent, and the
+  lines it gives whose middle falls inside are added, nothing replaced.
+  `end` carries `words: { method, given, kept, prompt_tokens, again, lines,
+  hollow, hollow_kept, uncovered, uncovered_added }`, counts only, and only
+  when words were given; the run's `engine_config` keeps them as `words`
+  (the method), `wordsGiven`, `wordsKept`, `wordsPromptTokens`,
+  `wordsAgain`, `wordsLines`, `wordsHollow`, `wordsHollowKept`,
+  `wordsUncovered`, `wordsUncoveredAdded`. stderr
+  counts them too, never a word. Without
+  `words`, or with an empty array, the output is the same byte for byte
+  (checked on the 606 French requests of the bench). Measured in
+  `bench/results/dicow-vocabulary-prompt-2026-12-24.md`: with `prompt/4` and
+  20 words, 1 cut under half instead of `prompt/2`'s 4, no trace emptied
+  instead of 4, no stretch of 2 s lost on the slices, VoxPopuli, the traces
+  and 4 SUMM-RE meetings sent whole (the public data never showed one with
+  `prompt/3` either), +2.0 % time on 5-minute slices and +8.6 % on whole
+  meetings; in Japanese (120 FLEURS utterances, `prompt/3`), no guard fired.
 - **Word times.** DTW on large-v3's ten alignment heads, never the turbo
   heads in DiCoW's `generation_config.json` (they give 818 ms median),
   clamped to its segment. A token's boundaries sit halfway between its DTW
@@ -297,13 +364,14 @@ transcribes with it (Téo, 2026-12-22).
 
 - **Provenance.** A transcript names `dicow-v3.3-large-nemotron-diar`, the
   Cloud engine's id (the same pipeline), runtime
-  `sondine-dicow-worker 1 (whisper.cpp 1.8.3)` followed by what became of
+  `sondine-dicow-worker 2 (whisper.cpp 1.8.3)` (2 since the user's words;
+  1 before) followed by what became of
   its capitals and punctuation, as the Cloud writes it (`, readable large`,
   `, readable failed`, `, readable missing`, `, readable skipped`; « Readable
   text » below), the GGML file's sha256 as its model (so `Q8_0` and `Q5_0`
   differ), and in `engine_config` the diarizer's sha256, `quant`, `wordTimes`
-  (`dtw-large-v3-mid/1`), the guard's counts, and `readableReason` when the
-  marks failed or took a second try.
+  (`dtw-large-v3-mid/1`), the guard's counts, the user's words' counts
+  (above), and `readableReason` when the marks failed or took a second try.
 
 ### Memory, and one heavy model
 

@@ -37,7 +37,7 @@ import { DICOW_NATIVE_RUNTIME } from "./runtime.ts";
 // punctuation over DiCoW's words (readable.ts), the worker gone first.
 
 /** The worker's revision (`WORKER_REVISION` in native/dicow-worker), which the transcript names. */
-const WORKER_REVISION = "1";
+const WORKER_REVISION = "2";
 
 /** How the worker times words (its `ready`'s `word_times`), kept in each run's `engine_config`. */
 export const DICOW_WORD_TIMES = "dtw-large-v3-mid/1";
@@ -65,7 +65,14 @@ export function dicowNativeManifest(model: CatalogArtifact): EngineManifest {
   };
 }
 
-/** Whisper large-v3's 99 languages, one per request; word times by DTW. */
+/** The words a `transcribe` message carries at most, each of 1 to 100 bytes (`dicow-words.h`). */
+const MAX_WORDS = 500;
+const MAX_WORD_BYTES = 100;
+
+/**
+ * Whisper large-v3's 99 languages, one per request; word times by DTW; the
+ * user's words as its prompt (ADR 067 « The user's words »).
+ */
 export const DICOW_NATIVE_CAPABILITIES: AsrCapabilities = {
   streaming: "none",
   nativeSpeakers: true,
@@ -73,7 +80,32 @@ export const DICOW_NATIVE_CAPABILITIES: AsrCapabilities = {
   languages: DICOW_LANGUAGES,
   maxRequestSeconds: 55 * 60,
   locality: "device",
+  words: { max: MAX_WORDS },
 };
+
+/**
+ * The user's words as the worker's prompt takes them, in their order: a word
+ * written all in lower case gets a capital first letter (DiCoW, told
+ * « sondine », wrote the whole text in lower case on the study's lists), one
+ * with a capital stays as written (« iPhone »). Only the prompt: what the
+ * transcript writes is the user's spelling again, by `vocabulary/4`. A word
+ * longer than the worker takes, or given twice, is left out.
+ */
+export function dicowPromptWords(words: readonly string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of words) {
+    const word = raw.trim();
+    const bytes = Buffer.byteLength(word, "utf8");
+    if (bytes === 0 || bytes > MAX_WORD_BYTES || seen.has(word)) continue;
+    seen.add(word);
+    const first = word.codePointAt(0) ?? 0;
+    const head = String.fromCodePoint(first);
+    out.push(word === word.toLowerCase() ? head.toUpperCase() + word.slice(head.length) : word);
+    if (out.length === MAX_WORDS) break;
+  }
+  return out;
+}
 
 /**
  * The worker's wired memory on an M2 of 16 GB, rounded up: 2.8 GB for Q8_0
@@ -158,6 +190,21 @@ export function dicowTurns(turns: readonly VoiceTurn[], durationSec: number): Di
 /** What the worker's `end` says of its loop guard (ADR 067): counts, never text or times. */
 const GuardEnd = z.looseObject({
   guard: z.looseObject({ retried: z.int().min(0), cut: z.int().min(0) }),
+  // What the user's words did, when the request had some: counts, never a word.
+  words: z
+    .looseObject({
+      method: z.string().regex(/^[a-z]+\/\d+$/),
+      given: z.int().min(0),
+      kept: z.int().min(0),
+      prompt_tokens: z.int().min(0),
+      again: z.int().min(0),
+      lines: z.int().min(0),
+      hollow: z.int().min(0),
+      hollow_kept: z.int().min(0),
+      uncovered: z.int().min(0),
+      uncovered_added: z.int().min(0),
+    })
+    .optional(),
 });
 
 /** The run's `engine_config` beyond the worker's own options (ADR 067 « Provenance »). */
@@ -172,12 +219,28 @@ export function dicowConfig(
       reason: "malformed-end",
     });
   }
+  const words = parsed.data.words;
   return {
     diarizer: diarizerSha256,
     quant,
     wordTimes: DICOW_WORD_TIMES,
     guardRetried: parsed.data.guard.retried,
     guardCut: parsed.data.guard.cut,
+    // How many of the user's words it heard, and by which method; never which.
+    ...(words === undefined
+      ? {}
+      : {
+          words: words.method,
+          wordsGiven: words.given,
+          wordsKept: words.kept,
+          wordsPromptTokens: words.prompt_tokens,
+          wordsAgain: words.again,
+          wordsLines: words.lines,
+          wordsHollow: words.hollow,
+          wordsHollowKept: words.hollow_kept,
+          wordsUncovered: words.uncovered,
+          wordsUncoveredAdded: words.uncovered_added,
+        }),
   };
 }
 
@@ -368,7 +431,9 @@ export function createDicowNativeEngine(options: DicowNativeOptions): AsrEngine 
           reason: "bad-request",
         });
       }
-      return { turns: turns.turns };
+      // The user's words as its prompt, in the same message: never in the process's arguments.
+      const words = dicowPromptWords(request.words ?? []);
+      return words.length === 0 ? { turns: turns.turns } : { turns: turns.turns, words };
     },
     endConfig: (end) => dicowConfig(end, diarizer.sha256, known.quant),
   });

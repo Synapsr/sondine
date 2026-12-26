@@ -32,7 +32,7 @@ import {
   type Fetch,
   type ServerLink,
 } from "@sondine/engines/remote";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../src/cli.ts";
 import {
   ClientStore,
@@ -227,6 +227,29 @@ describe("a transcription", () => {
     expect(wire.includes(Buffer.from("secret sentence"))).toBe(false);
     expect(wire.includes(Buffer.from(own.token))).toBe(false);
     expect(wire.includes(Buffer.from("BABABABABABA"))).toBe(false);
+  });
+
+  it("never sends the user's words: the server reads none in what it opens (ADR 046)", async () => {
+    let received: AsrRequest | null = null;
+    const { link } = await serve(async (asked) => {
+      received = asked;
+      return heard(asked);
+    });
+    // What the server decrypts, read where it parses it: every message of the request.
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      await remote(link()).transcribe({
+        ...request(audio(RATE)),
+        words: ["Sondine", "Localify"],
+      });
+      const read = parse.mock.calls.map(([text]) => String(text));
+      expect(read.some((text) => text.includes('"kind":"asr"'))).toBe(true);
+      for (const text of read) expect(text).not.toMatch(/Sondine|Localify|"words"/);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(received).not.toBeNull();
+    expect(received).not.toHaveProperty("words");
   });
 
   it("keeps no trace of it on disk", async () => {
