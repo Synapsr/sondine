@@ -290,10 +290,12 @@ transcribes with it (Téo, 2026-12-22).
   counts them too, never a word. Without
   `words`, or with an empty array, the output is the same byte for byte
   (checked on the 606 French requests of the bench). Measured in
-  `bench/results/dicow-vocabulary-prompt-2026-12-24.md`: with `prompt/3` and
+  `bench/results/dicow-vocabulary-prompt-2026-12-24.md`: with `prompt/4` and
   20 words, 1 cut under half instead of `prompt/2`'s 4, no trace emptied
-  instead of 4, +10.4 % time on the meetings; in Japanese (120 FLEURS
-  utterances), no guard fired.
+  instead of 4, no stretch of 2 s lost on the slices, VoxPopuli, the traces
+  and 4 SUMM-RE meetings sent whole (the public data never showed one with
+  `prompt/3` either), +2.0 % time on 5-minute slices and +8.6 % on whole
+  meetings; in Japanese (120 FLEURS utterances, `prompt/3`), no guard fired.
 - **Word times.** DTW on large-v3's ten alignment heads, never the turbo
   heads in DiCoW's `generation_config.json` (they give 818 ms median),
   clamped to its segment. A token's boundaries sit halfway between its DTW
