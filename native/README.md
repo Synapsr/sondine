@@ -305,6 +305,13 @@ As for the transcribe worker, the staged app reads models only in
 cache, with `default.metallib` from `build/bin` beside it, reads one
 anywhere.
 
+For a study only, the app never sends it: `transcribe` may also carry
+`words` (up to 500 strings) and the worker run with `--words
+prompt|sentence|boost|check` gives them to DiCoW while it transcribes
+(`dicow-words.hpp`; `bench/results/dicow-names-2026-12-23.md`). Without
+`--words` or without the member, the output is the same as before, byte for
+byte.
+
 ## Readable text (`sondine-readable`)
 
 Capitals and punctuation over a transcript that has none (ADR 067: DiCoW was

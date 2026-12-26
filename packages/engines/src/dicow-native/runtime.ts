@@ -23,7 +23,7 @@ export const DICOW_NATIVE_RUNTIME = {
    */
   patch: {
     path: "whisper-cpp-dicow.patch",
-    sha256: "9864f04ce7e99363591bb9485a7399f76e11317b20c40d51ad6149f71e20bb17",
+    sha256: "a392b4f5ada7d78bd63b90466e8053c2ccdf7f9d9d78f6bbcf8826b5fa4da4ac",
   },
   /** The protocol Sondine's worker speaks (speech.cpp's docs/worker.md). */
   workerProtocol: 3,
