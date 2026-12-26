@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.30.0 — <date>
+
+Nothing gets lost: a dictation is no longer dropped when the Mac is busy, and your Vocabulary's names come out right more often.
+
+### Improved
+
+#### Your Vocabulary's names come out right more often
+
+When this Mac transcribes with the efficient engine, it now hears the 20 words you last added or changed in your Vocabulary before it starts, so a product or a name of yours is written your way more often from the first time it is said. Your words never leave the Mac: the Sondine Cloud and your own server never get them. Conversations already transcribed stay as they are until you transcribe them again.
+
+### Fixed
+
+#### A dictation is no longer lost when the Mac is busy
+
+On a heavily loaded Mac, a dictation could be dropped without a word, or come in a few seconds late. Sondine now answers the key at once even then, and waits for what you said rather than give up on it. If the text cannot be pasted in time, the capsule says « Kept in Dictations », where it waits with its audio, ready to copy or paste again. Pressing the key again right after a dictation starts the next one at once, and both texts are pasted one after the other, in the order you said them; if you moved to another app in between, the first is kept in Dictations and the capsule says so. Clicking or pressing another key while you hold the key no longer cancels: only esc held does, and a press with another key where you said nothing ends quietly. In Dictations, a text made with « Transcribe » can now be copied, and any text there can be selected.
+
 ## 0.29.0 — 2026-12-24
 
 In black and white: ask for a passage of a conversation and copy it as Sondine wrote it down, and reach either end of a long transcript in one click.
