@@ -828,6 +828,23 @@ the fix: the Cloud's (ADR 066), on this Mac too.
   `, readable missing` (the model or the helper not on this Mac), or
   `, readable skipped` (a language it does not write, or no word). Never a
   word of the text, there or in a log.
+- **A space after a mark** (2026-12-28). DiCoW's tokenizer sometimes has a
+  word without its leading space after a mark (` jeudi` `,` `on`), so the
+  worker writes « jeudi,on » as one word, and the pass keeps it, as no
+  letter changes: 63 spaces in 27 of 8,487 lines of the bench's public
+  outputs, 67 of 12,355 lines on the maintainer's Mac. After the pass,
+  on this Mac's DiCoW and on a DiCoW result a server sends
+  (`spaceAfterMarks`, `packages/engines/src/mark-spacing.ts`, so the Cloud
+  needs no deploy), a space goes after `,` or `;` between two letters, and
+  after `.` `!` `?` `…` with two small letters before and a capital then a
+  small letter after; letters of Latin, Greek or Cyrillic only, never in a
+  word with `@ / : \ = _ # +` or `www.`, nor after a `.` with another `.`
+  and a letter later. « 3,5 », « 10.30 », « sondine.app », « U.S. »,
+  « J.-C. », « :) », and Japanese or Chinese stay as they are. Only a space:
+  the word cut in two shares its time by its pieces' lengths in
+  characters, as the worker shares a token holding several words; every
+  other word and time stays to the byte. Old transcripts are not
+  rewritten. Measured in `bench/results/dicow-mark-spacing-2026-12-28.md`.
 - **The helper.** « Sondine Readable.app », `sondine-readable` as its main
   executable, App Sandbox with the models folder read-only and no network
   entitlement (`entitlements.readable.plist`, the DiCoW app's), ONNX

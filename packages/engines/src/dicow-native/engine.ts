@@ -17,6 +17,7 @@ import {
   DICOW_Q8_ARTIFACT,
   type CatalogArtifact,
 } from "../models/catalog.ts";
+import { spaceAfterMarks } from "../mark-spacing.ts";
 import type { InstalledArtifact } from "../models/store.ts";
 import type { RecognitionEnd } from "../speech-cpp/messages.ts";
 import { assertNoWorkerProcess } from "../speech-cpp/stale-worker.ts";
@@ -322,7 +323,7 @@ export function createDicowPass(options: DicowPassOptions): AsrEngine {
       signal,
       onProgress: (fraction) => report(0.1 + 0.9 * fraction),
     });
-    return makeReadable(result, {
+    const readable = await makeReadable(result, {
       files: options.readable?.() ?? null,
       // The one DiCoW used: the request's, or the one it detected.
       language: result.languages[0] ?? request.language,
@@ -333,6 +334,7 @@ export function createDicowPass(options: DicowPassOptions): AsrEngine {
       // Never beside DiCoW's worker, which the next request would stop anyway.
       beforeRun: () => worker.unload(),
     });
+    return spaceAfterMarks(readable).result;
   }
 
   async function transcribe(request: AsrRequest, opts: TranscribeOptions = {}): Promise<AsrResult> {
