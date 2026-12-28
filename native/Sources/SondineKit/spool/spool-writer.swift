@@ -73,7 +73,14 @@ public enum SpoolEvent: Sendable, Equatable {
 /// record (after any pending gap records), sync the manifest. Each PCM file covers
 /// `rotationSamples` of run time and has its own manifest starting with a header.
 ///
-/// Sample indices count time: lost samples (gaps) advance the index without bytes.
+/// Sample indices count time: lost samples (gaps) advance the index without bytes. A gap does
+/// not commit: the audio pending is a list of segments, one per stretch between gaps, and a
+/// commit is due once `commitSamples` of run time (audio and gaps) passed since the first
+/// pending sample. It is a group commit: every segment's bytes in one PCM write and one sync,
+/// then each segment's records (its gaps, its commit, its envelopes and regions, as a commit of
+/// its own would write them) in one manifest write and one sync. A late drain catching up
+/// through a full ring, a gap before every block, pays two syncs per 2 s of run time, not per
+/// block (2026-12-28).
 /// Not thread-safe: owned by the track's drain worker.
 public final class SpoolWriter {
     public let root: URL
@@ -105,15 +112,37 @@ public final class SpoolWriter {
     private var nextSequence: Int64 = 0
     /// Files of `nextSequence` created by an `ensureFile` that then failed.
     private var unfinishedFiles: Set<String> = []
-    private var pending: [Int16] = []
-    private var pendingStart: Int64
-    private var anchors: [(offset: Int, hostTicks: UInt64)] = []
-    /// Gaps not yet written to a manifest.
-    private var unwrittenGaps: [ManifestGap] = []
-    /// Gaps since the previous commit, reported with the next commit event.
-    private var gapsSinceCommit: [ManifestGap] = []
-    private var envelope: [EnvelopeFrame] = []
-    private var regions: [ManifestRegion] = []
+    /// What a commit record carries before and after it: the gaps written ahead of it, the gaps
+    /// its event reports, and the envelope frames and regions written after it.
+    private struct Records {
+        /// Gaps not yet written to a manifest.
+        var gaps: [ManifestGap] = []
+        /// Gaps since the previous commit, reported with the next commit event (a retry's outage
+        /// gap is written by the retry, and only reported here).
+        var reportedGaps: [ManifestGap] = []
+        var envelope: [EnvelopeFrame] = []
+        var regions: [ManifestRegion] = []
+
+        var isEmpty: Bool { gaps.isEmpty && envelope.isEmpty && regions.isEmpty }
+    }
+
+    /// Contiguous samples not committed yet, with the records of their commit.
+    private struct Segment {
+        var start: Int64
+        var samples: [Int16] = []
+        var anchors: [(offset: Int, hostTicks: UInt64)] = []
+        var records: Records
+        var end: Int64 { start + Int64(samples.count) }
+    }
+
+    /// Pending audio, oldest first; segments are separated by gaps.
+    private var segments: [Segment] = []
+    /// The records of the segment that starts after the last one (or the next one, when none is
+    /// pending): what arrived since the last gap, or since the last segment was committed whole.
+    private var next = Records()
+    /// No gap since the last segment's samples: appends extend it, and envelope frames and
+    /// regions go to its commit.
+    private var lastOpen = false
     private var failedFromSample: Int64 = 0
     /// First sample and reason of the current outage: set by its first failure, cleared by the
     /// first block committed after it. A retry that only stores its gap record does not end it.
@@ -142,7 +171,6 @@ public final class SpoolWriter {
         self.fileSystem = fileSystem
         self.clock = clock
         nextSampleIndex = startSample
-        pendingStart = startSample
         directory = root.appending(path: self.runDirectory, directoryHint: .isDirectory)
         try fileSystem.createDirectory(at: directory)
         // Each new directory entry is durable only once its parent is synced (root up to the run's parent).
@@ -179,14 +207,16 @@ public final class SpoolWriter {
         case .writing:
             break
         }
-        if pending.isEmpty { pendingStart = nextSampleIndex }
-        anchors.append((pending.count, hostTicks))
-        pending.append(contentsOf: samples)
-        nextSampleIndex += Int64(samples.count)
-        while state == .writing, pending.count >= blockLimit() {
-            events += commitBlock(count: blockLimit())
+        if !hasOpenSegment {
+            segments.append(Segment(start: nextSampleIndex, records: next))
+            next = Records()
+            lastOpen = true
         }
-        return events
+        let last = segments.count - 1
+        segments[last].anchors.append((segments[last].samples.count, hostTicks))
+        segments[last].samples.append(contentsOf: samples)
+        nextSampleIndex += Int64(samples.count)
+        return events + commitDue()
     }
 
     public func append(_ samples: [Int16], firstSampleHostTicks hostTicks: UInt64) -> [SpoolEvent] {
@@ -203,30 +233,32 @@ public final class SpoolWriter {
     /// dropped with the audio they describe.
     public func appendEnvelope(_ frames: [EnvelopeFrame]) {
         guard state == .writing else { return }
-        envelope += frames
+        if hasOpenSegment { segments[segments.count - 1].records.envelope += frames } else { next.envelope += frames }
     }
 
     /// Closed regions are written to the manifest of the file current at the next commit.
     public func appendRegion(_ region: ManifestRegion) {
         guard state != .closed else { return }
-        regions.append(region)
+        if hasOpenSegment { segments[segments.count - 1].records.regions.append(region) } else { next.regions.append(region) }
     }
 
-    /// Records `lostSamples` missing samples at the current position (commits pending audio first).
+    /// Records `lostSamples` missing samples at the current position. The pending audio stays
+    /// pending (a gap is no reason to commit), unless the run time it adds makes a commit due.
     public func markGap(lostSamples: Int64, reason: GapReason) -> [SpoolEvent] {
         guard lostSamples > 0, state != .closed else { return [] }
-        var events = flushPending()
+        var events: [SpoolEvent] = []
         if state == .writing {
             let gap = ManifestGap(reason: reason, fromSample: nextSampleIndex, toSample: nextSampleIndex + lostSamples)
-            unwrittenGaps.append(gap)
-            gapsSinceCommit.append(gap)
+            next.gaps.append(gap)
+            next.reportedGaps.append(gap)
+            lastOpen = false
         }
         nextSampleIndex += lostSamples
         if case .failed = state {
             samplesSinceRetry += lostSamples
             if samplesSinceRetry >= configuration.retrySamples { events += retry() }
         }
-        return events
+        return events + commitDue()
     }
 
     /// Replaces the samples not committed yet from `sampleIndex` on with digital silence, and
@@ -234,15 +266,25 @@ public final class SpoolWriter {
     /// stay. Returns how many samples were silenced.
     @discardableResult
     public func silencePending(from sampleIndex: Int64) -> Int64 {
-        guard state == .writing, !pending.isEmpty else { return 0 }
-        let first = Int(max(0, min(Int64(pending.count), sampleIndex - pendingStart)))
-        guard first < pending.count else { return 0 }
-        for index in first..<pending.count { pending[index] = 0 }
-        let frame = Int64(LogEnergyEnvelope.frameSamples)
-        for index in envelope.indices where (envelope[index].index + 1) * frame > sampleIndex {
-            envelope[index].db = LogEnergyEnvelope.floorDb
+        guard state == .writing, !segments.isEmpty else { return 0 }
+        var silenced: Int64 = 0
+        for index in segments.indices {
+            let count = segments[index].samples.count
+            let first = Int(max(0, min(Int64(count), sampleIndex - segments[index].start)))
+            guard first < count else { continue }
+            for sample in first..<count { segments[index].samples[sample] = 0 }
+            silenced += Int64(count - first)
         }
-        return Int64(pending.count - first)
+        // Frames pending with every segment's commit, and with the next one.
+        func silence(_ frames: inout [EnvelopeFrame]) {
+            let frame = Int64(LogEnergyEnvelope.frameSamples)
+            for index in frames.indices where (frames[index].index + 1) * frame > sampleIndex {
+                frames[index].db = LogEnergyEnvelope.floorDb
+            }
+        }
+        for index in segments.indices { silence(&segments[index].records.envelope) }
+        silence(&next.envelope)
+        return silenced
     }
 
     /// Commits pending audio, then switches the epoch for later commits.
@@ -264,12 +306,12 @@ public final class SpoolWriter {
         switch state {
         case .writing:
             events += flushPending()
-            if state == .writing, !unwrittenGaps.isEmpty || !envelope.isEmpty || !regions.isEmpty {
-                let gaps = unwrittenGaps
+            if state == .writing, !next.isEmpty {
+                let gaps = next.gaps
                 do {
                     try ensureFile(for: nextSampleIndex, events: &events)
-                    try appendRecords(gaps.map(ManifestRecord.gap) + pendingRecords())
-                    unwrittenGaps.removeAll()
+                    try appendRecords(gaps.map(ManifestRecord.gap) + Self.trailingRecords(next))
+                    next = Records()
                     events += gaps.map(SpoolEvent.gapRecorded)
                 } catch {
                     events.append(.failed(Self.failure(from: error), lostFromSample: nextSampleIndex))
@@ -293,19 +335,31 @@ public final class SpoolWriter {
 
     private func relative(_ name: String) -> String { "\(runDirectory)/\(name)" }
 
-    /// Samples the next block may hold: the commit size, cut at the current file's end.
-    private func blockLimit() -> Int {
+    private var hasOpenSegment: Bool { lastOpen && !segments.isEmpty }
+
+    /// The run sample a commit starting at `start` covers up to: the commit size of run time,
+    /// cut at the current file's end.
+    private func commitEnd(from start: Int64) -> Int64 {
         var limit = Int64(configuration.commitSamples)
-        if let file, pendingStart < file.endSample {
-            limit = min(limit, file.endSample - pendingStart)
+        if let file, start < file.endSample {
+            limit = min(limit, file.endSample - start)
         }
-        return Int(limit)
+        return start + limit
+    }
+
+    /// Commits while the first pending sample is a commit's worth of run time old.
+    private func commitDue() -> [SpoolEvent] {
+        var events: [SpoolEvent] = []
+        while state == .writing, let first = segments.first, nextSampleIndex >= commitEnd(from: first.start) {
+            events += commitGroup(through: commitEnd(from: first.start))
+        }
+        return events
     }
 
     private func flushPending() -> [SpoolEvent] {
         var events: [SpoolEvent] = []
-        while state == .writing, !pending.isEmpty {
-            events += commitBlock(count: min(pending.count, blockLimit()))
+        while state == .writing, let first = segments.first {
+            events += commitGroup(through: commitEnd(from: first.start))
         }
         return events
     }
@@ -383,18 +437,39 @@ public final class SpoolWriter {
         return handle
     }
 
-    private func commitBlock(count: Int) -> [SpoolEvent] {
+    /// Commits the pending samples before run sample `end` (cut at the current file's end), each
+    /// segment as its own commit record, in one PCM write and sync and one manifest write and
+    /// sync. A segment across the end is split there; the rest stays pending.
+    private func commitGroup(through end: Int64) -> [SpoolEvent] {
         var events: [SpoolEvent] = []
+        guard let first = segments.first else { return events }
         do {
-            try ensureFile(for: pendingStart, events: &events)
+            try ensureFile(for: first.start, events: &events)
         } catch {
             return events + fail(error)
         }
         guard let current = file else { return events }
-        let block = min(count, Int(current.endSample - pendingStart), pending.count)
-        let bytes = pending.prefix(block).withUnsafeBytes { Data($0) }
-        let crc = CRC32.checksum(bytes)
-        let ticks = hostTicks(atPendingOffset: 0)
+        let end = min(end, current.endSample)
+        var bytes = Data()
+        var parts: [(count: Int, commit: ManifestCommit)] = []
+        var records: [ManifestRecord] = []
+        for segment in segments where segment.start < end {
+            let count = Int(min(segment.end, end) - segment.start)
+            let block = segment.samples.prefix(count).withUnsafeBytes { Data($0) }
+            let ticks = Self.hostTicks(segment, atOffset: 0, timebase: clock.timebase)
+            let commit = ManifestCommit(
+                seq: current.commits + Int64(parts.count),
+                epoch: epoch,
+                committedOffset: current.dataLength + Int64(bytes.count + block.count),
+                sampleIndex: segment.start,
+                sampleCount: Int64(count),
+                crc32: CRC32.checksum(block),
+                at: ManifestClockPoint(hostTicks: ticks, continuousNs: clock.continuousNanoseconds(forHostTicks: ticks))
+            )
+            bytes.append(block)
+            parts.append((count, commit))
+            records += segment.records.gaps.map(ManifestRecord.gap) + [.commit(commit)] + Self.trailingRecords(segment.records)
+        }
         let offset = current.dataLength
         do {
             try bytes.withUnsafeBytes { try fileSystem.write($0, to: current.data, at: offset) }
@@ -403,43 +478,37 @@ public final class SpoolWriter {
             try? fileSystem.truncate(current.data, to: offset)
             return events + fail(error)
         }
-        let commit = ManifestCommit(
-            seq: current.commits,
-            epoch: epoch,
-            committedOffset: offset + Int64(bytes.count),
-            sampleIndex: pendingStart,
-            sampleCount: Int64(block),
-            crc32: crc,
-            at: ManifestClockPoint(hostTicks: ticks, continuousNs: clock.continuousNanoseconds(forHostTicks: ticks))
-        )
-        let records = unwrittenGaps.map(ManifestRecord.gap) + [.commit(commit)] + pendingRecords()
         do {
             try appendRecords(records)
         } catch {
-            // The block is not committed: cut it so the file ends at the last commit.
+            // Nothing is committed: cut the blocks so the file ends at the last commit.
             try? fileSystem.truncate(current.data, to: offset)
             return events + fail(error)
         }
         // `appendRecords` advanced the manifest length on `file`; update it in place.
-        file?.dataLength = commit.committedOffset
-        file?.commits += 1
-        committedSamples += Int64(block)
-        consumePending(block)
-        unwrittenGaps.removeAll()
-        envelope.removeAll()
-        regions.removeAll()
-        let gaps = gapsSinceCommit
-        gapsSinceCommit.removeAll()
+        file?.dataLength = offset + Int64(bytes.count)
+        file?.commits += Int64(parts.count)
         if let outage {
             self.outage = nil
-            events.append(.resumed(gap: ManifestGap(reason: outage.reason, fromSample: outage.fromSample, toSample: commit.sampleIndex)))
+            events.append(.resumed(gap: ManifestGap(reason: outage.reason, fromSample: outage.fromSample, toSample: first.start)))
         }
-        events.append(.committed(SpoolCommitEvent(file: relative(current.name), commit: commit, gaps: gaps)))
+        for (index, part) in parts.enumerated() {
+            committedSamples += Int64(part.count)
+            events.append(.committed(SpoolCommitEvent(file: relative(current.name), commit: part.commit, gaps: segments[index].records.reportedGaps)))
+        }
+        // The last part may be cut: its rest starts a segment with nothing to write before it.
+        let cut = parts.count - 1
+        if parts[cut].count < segments[cut].samples.count {
+            segments[cut] = Self.remainder(of: segments[cut], after: parts[cut].count, timebase: clock.timebase)
+            segments.removeFirst(cut)
+        } else {
+            segments.removeFirst(parts.count)
+        }
         return events
     }
 
     /// Envelope runs (contiguous, at most 6000 frames each) and closed regions.
-    private func pendingRecords() -> [ManifestRecord] {
+    private static func trailingRecords(_ pending: Records) -> [ManifestRecord] {
         var records: [ManifestRecord] = []
         var run: [Float] = []
         var runStart: Int64 = 0
@@ -449,7 +518,7 @@ public final class SpoolWriter {
             records.append(.envelope(ManifestEnvelope(sampleIndex: runStart * Int64(LogEnergyEnvelope.frameSamples), values: run)))
             run.removeAll()
         }
-        for frame in envelope {
+        for frame in pending.envelope {
             if previous.map({ frame.index != $0 + 1 }) ?? true || run.count == SpoolFormat.maxEnvelopeFrames {
                 flush()
                 runStart = frame.index
@@ -458,7 +527,7 @@ public final class SpoolWriter {
             previous = frame.index
         }
         flush()
-        return records + regions.map(ManifestRecord.region)
+        return records + pending.regions.map(ManifestRecord.region)
     }
 
     private func appendRecords(_ records: [ManifestRecord]) throws {
@@ -478,29 +547,48 @@ public final class SpoolWriter {
         file = current
     }
 
-    private func consumePending(_ count: Int) {
-        let consumedTicks = hostTicks(atPendingOffset: count)
-        pending.removeFirst(count)
-        pendingStart += Int64(count)
-        anchors = anchors.filter { $0.offset > count }.map { ($0.offset - count, $0.hostTicks) }
-        if !pending.isEmpty, anchors.first?.offset != 0 {
-            anchors.insert((0, consumedTicks), at: 0)
+    /// The samples of `segment` after its first `count`, anchored to their host time.
+    private static func remainder(of segment: Segment, after count: Int, timebase: HostTimebase) -> Segment {
+        var rest = Segment(start: segment.start + Int64(count), records: Records())
+        rest.samples = Array(segment.samples[count...])
+        rest.anchors = segment.anchors.filter { $0.offset > count }.map { ($0.offset - count, $0.hostTicks) }
+        if rest.anchors.first?.offset != 0 {
+            rest.anchors.insert((0, hostTicks(segment, atOffset: count, timebase: timebase)), at: 0)
         }
+        return rest
     }
 
-    /// Host time of a pending sample, from the latest append anchor at or before it.
-    private func hostTicks(atPendingOffset offset: Int) -> UInt64 {
-        guard let anchor = anchors.last(where: { $0.offset <= offset }) else { return 0 }
+    /// Host time of a segment's sample, from the latest append anchor at or before it.
+    private static func hostTicks(_ segment: Segment, atOffset offset: Int, timebase: HostTimebase) -> UInt64 {
+        guard let anchor = segment.anchors.last(where: { $0.offset <= offset }) else { return 0 }
         let seconds = Double(offset - anchor.offset) / Double(SpoolFormat.sampleRate)
-        return anchor.hostTicks &+ UInt64(max(0, clock.timebase.ticks(fromSeconds: seconds)))
+        return anchor.hostTicks &+ UInt64(max(0, timebase.ticks(fromSeconds: seconds)))
     }
 
     private func fail(_ error: any Error) -> [SpoolEvent] {
         let failure = Self.failure(from: error)
         state = .failed(failure)
-        failedFromSample = pending.isEmpty ? nextSampleIndex : pendingStart
-        pending.removeAll()
-        anchors.removeAll()
+        failedFromSample = segments.first?.start ?? nextSampleIndex
+        // Every pending sample is lost from the first segment on. The gaps before it stay to be
+        // written; the later ones are inside the outage, whose own gap covers them. Envelope
+        // frames and regions stay pending, as they did.
+        var kept = Records()
+        if let first = segments.first {
+            kept.gaps = first.records.gaps
+            kept.reportedGaps = first.records.reportedGaps
+        } else {
+            kept.gaps = next.gaps
+            kept.reportedGaps = next.reportedGaps
+        }
+        for segment in segments {
+            kept.envelope += segment.records.envelope
+            kept.regions += segment.records.regions
+        }
+        kept.envelope += next.envelope
+        kept.regions += next.regions
+        segments.removeAll()
+        next = kept
+        lastOpen = false
         samplesSinceRetry = 0
         // Only an outage's first failure is reported; a retry that fails again continues it.
         guard outage == nil else { return [] }
@@ -521,14 +609,13 @@ public final class SpoolWriter {
         var events: [SpoolEvent] = []
         do {
             try ensureFile(for: nextSampleIndex, events: &events)
-            try appendRecords((unwrittenGaps + [gap]).map(ManifestRecord.gap))
+            try appendRecords((next.gaps + [gap]).map(ManifestRecord.gap))
         } catch {
             return events
         }
-        unwrittenGaps.removeAll()
-        gapsSinceCommit.append(gap)
+        next.gaps.removeAll()
+        next.reportedGaps.append(gap)
         state = .writing
-        pendingStart = nextSampleIndex
         return events
     }
 

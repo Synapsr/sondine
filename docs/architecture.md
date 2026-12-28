@@ -242,8 +242,11 @@ while a zone at « Rien » applies, from the zones in its `config`:
 
 - While listening, every enabled track is appended to a **full-signal
   spool**: raw PCM16 16 kHz files rotated every 10 min per track, committed
-  every 2 s (write, `fsync`, then an append-only manifest record with the
-  committed offset and a CRC32 of the block, then `fsync` of the manifest).
+  every 2 s of run time, gaps included (write, `fsync`, then an append-only
+  manifest record with the committed offset and a CRC32 of the block, then
+  `fsync` of the manifest). A gap does not commit: the stretches between gaps
+  are committed together, each as its own commit record after its gaps, with
+  one `fsync` of each file for the group (ADR 004, « Group commit »).
 - Each PCM file has its own manifest, whose header record is written first.
   The `commit` event carries the gaps recorded since the previous commit.
 - Recovery first appends and syncs a gap record for the uncommitted tail,

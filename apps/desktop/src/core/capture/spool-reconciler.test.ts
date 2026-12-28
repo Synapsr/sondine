@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   openDatabase,
   openSpeechRegion,
@@ -464,6 +464,44 @@ describe("spool reconciler", () => {
     expect(rows("SELECT reason, sample_start FROM gaps ORDER BY sample_start")).toEqual([
       { reason: "recovery_truncated", sample_start: 2 * BLOCK },
       { reason: "helper_exit", sample_start: 3 * BLOCK },
+    ]);
+  });
+
+  it("imports a group commit as the helper writes it: one chunk per segment, its gaps between (2026-12-28)", () => {
+    // Written by native's SpoolWriter (SpoolGroupCommitTests): a block, then three segments
+    // between two ring overflows committed together, then the rest of the third at close.
+    const runId = "1b0e6c52-3f4a-4d8b-9c21-7e5f9a0b1c2d";
+    const path = join(spoolRoot(), trackDir(MIC), runId);
+    mkdirSync(path, { recursive: true });
+    copyFileSync(
+      resolve(
+        import.meta.dirname,
+        "../../../../../packages/protocol/fixtures/spool/grouped-commit.jsonl",
+      ),
+      join(path, "0000.jsonl"),
+    );
+    expect(reconcile()).toMatchObject({ runsImported: 1, chunks: 5, regions: 1, problems: [] });
+    expect(
+      rows(
+        "SELECT sample_start, sample_count, byte_offset, byte_length FROM chunks ORDER BY sample_start",
+      ),
+    ).toEqual([
+      { sample_start: 0, sample_count: 1_000, byte_offset: 0, byte_length: 2_000 },
+      { sample_start: 1_000, sample_count: 300, byte_offset: 2_000, byte_length: 600 },
+      { sample_start: 1_500, sample_count: 200, byte_offset: 2_600, byte_length: 400 },
+      { sample_start: 1_800, sample_count: 200, byte_offset: 3_000, byte_length: 400 },
+      { sample_start: 2_000, sample_count: 100, byte_offset: 3_400, byte_length: 200 },
+    ]);
+    expect(
+      rows(
+        "SELECT reason, sample_start, sample_end FROM gaps WHERE sample_start < 2100 ORDER BY sample_start",
+      ),
+    ).toEqual([
+      { reason: "ring_overflow", sample_start: 1_300, sample_end: 1_500 },
+      { reason: "ring_overflow", sample_start: 1_700, sample_end: 1_800 },
+    ]);
+    expect(rows("SELECT sample_start, sample_end FROM speech_regions")).toEqual([
+      { sample_start: 1_500, sample_end: 1_700 },
     ]);
   });
 
