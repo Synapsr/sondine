@@ -292,6 +292,13 @@ identity, and publish and worker gaps; this version answers them.
   when an admitted job needs it and checks `ready.protocol === 3`. Request
   ids carry the attempt id; a message for another id is dropped. Deadlines:
   ready 180 s; a request 120 s + 4 × its audio; a cancel 10 s, then SIGKILL.
+  Every deadline counts the time the Mac was awake, never its sleep
+  (`awakeTimeout`, `packages/engines/src/awake-timer.ts`): Node's timers
+  follow `mach_continuous_time` on macOS, which counts sleep, and a request
+  armed as the Mac slept failed on its first wake (2026-12-26). The same
+  holds for the diarizer, the readable pass, the journal's server, voice
+  embedding and the call's echo pass; a dictation's cleanup keeps the
+  clock, as the user waits for it (amended 2026-12-28).
   At most one worker per model exists: a new one starts only after the
   previous one exited, and only when no process runs the speech binary on
   those weights, checked before every spawn (else the load fails as

@@ -51,7 +51,8 @@ node packages/engines/src/cli/import-model.ts --list
 `createSpeechWorkerEngine` implements `AsrEngine` over `speech worker`
 (protocol 3): one process at a time, one request at a time, request ids
 fenced, 10 s base64 chunks, deadlines (ready 180 s, request 120 s + 4 × audio,
-cancel 10 s then SIGKILL, unload `unloadLatencyMs` + 10 s), the last 8 KiB of
+cancel 10 s then SIGKILL, unload `unloadLatencyMs` + 10 s, all of awake time:
+`awakeTimeout` in `src/awake-timer.ts`, as the Mac's sleep is not compute), the last 8 KiB of
 stderr in errors, and output checked before it reaches the host
 (`invalid_output`). `killStaleWorker` kills a pid an earlier core recorded,
 only while it still runs our worker.

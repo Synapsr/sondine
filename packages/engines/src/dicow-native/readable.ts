@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { constants, setPriority } from "node:os";
+import { awakeTimeout } from "../awake-timer.ts";
 import { EngineError, type AsrResult, type AsrSegment, type AsrToken } from "../contract.ts";
 import {
   READABLE_MODEL_ARTIFACT,
@@ -248,13 +249,13 @@ function runReadable(
       stopped ??= error;
       child.kill("SIGKILL");
     };
-    const deadline = setTimeout(() => stop(new ReadableFailure("timeout")), options.timeoutMs);
+    const deadline = awakeTimeout(() => stop(new ReadableFailure("timeout")), options.timeoutMs);
     const onAbort = () => stop(cancelled());
     options.signal.addEventListener("abort", onAbort, { once: true });
     let settled = false;
     const settle = () => {
       settled = true;
-      clearTimeout(deadline);
+      deadline.clear();
       options.signal.removeEventListener("abort", onAbort);
       options.onPid?.(undefined);
     };

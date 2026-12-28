@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { awakeTimeout } from "./awake-timer.ts";
 import { EngineError } from "./contract.ts";
 import type { InstalledArtifact } from "./models/store.ts";
 
@@ -114,7 +115,7 @@ export function speechDiarizer(
       let stopped: EngineError | null = null;
       let settled = false;
       // Sortformer hears 30 min in about 15 s on an M5; a minute and a tenth of the audio's length.
-      const deadline = setTimeout(
+      const deadline = awakeTimeout(
         () => stop(new EngineError("deadline", "the diarizer took too long")),
         60_000 + (samples.length / 16_000) * 100,
       );
@@ -129,7 +130,7 @@ export function speechDiarizer(
       function settle(): boolean {
         if (settled) return true;
         settled = true;
-        clearTimeout(deadline);
+        deadline.clear();
         clearTimeout(grace);
         signal?.removeEventListener("abort", onAbort);
         onPid?.(undefined);

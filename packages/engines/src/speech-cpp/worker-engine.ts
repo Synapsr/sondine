@@ -25,6 +25,7 @@ import {
   WorkerLine,
   describeWorkerError,
 } from "./messages.ts";
+import { awakeTimeout, type AwakeTimer } from "../awake-timer.ts";
 import { recognitionFrom } from "./output.ts";
 import { SPEECH_CPP_RUNTIME } from "./runtime.ts";
 
@@ -133,7 +134,7 @@ interface Worker {
   done: boolean;
   stdinOpen: boolean;
   expectedExit: boolean;
-  killTimer: NodeJS.Timeout | null;
+  killTimer: AwakeTimer | null;
 }
 
 interface PendingLoad {
@@ -155,7 +156,7 @@ interface ActiveRequest {
   readonly reject: (error: EngineError) => void;
   /** Set once we asked the worker to stop; the request then fails with it. */
   stopping: EngineError | null;
-  readonly timers: NodeJS.Timeout[];
+  readonly timers: AwakeTimer[];
   cleanupAbort: () => void;
 }
 
@@ -241,8 +242,8 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
           : "unloading";
 
   function killAfter(target: Worker, ms: number): void {
-    if (target.killTimer !== null) clearTimeout(target.killTimer);
-    target.killTimer = setTimeout(() => kill(target), ms);
+    target.killTimer?.clear();
+    target.killTimer = awakeTimeout(() => kill(target), ms);
   }
 
   function closeStdin(target: Worker): void {
@@ -280,7 +281,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
   function finishRequest(request: ActiveRequest, outcome: AsrResult | EngineError): void {
     if (active !== request) return;
     active = null;
-    for (const timer of request.timers) clearTimeout(timer);
+    for (const timer of request.timers) timer.clear();
     request.cleanupAbort();
     if (state === "busy") state = "ready";
     if (outcome instanceof EngineError) request.reject(outcome);
@@ -292,7 +293,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
     if (active !== request || request.stopping !== null) return;
     request.stopping = reason;
     void writeLine(request.worker, { type: "cancel", id: request.request.id });
-    request.timers.push(setTimeout(() => kill(request.worker), deadlines.cancelMs));
+    request.timers.push(awakeTimeout(() => kill(request.worker), deadlines.cancelMs));
   }
 
   /** A line the protocol does not allow: the worker's state is unknown, so it goes. */
@@ -477,7 +478,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
     const during = phaseOf(target);
     target.done = true;
     target.stdinOpen = false;
-    if (target.killTimer !== null) clearTimeout(target.killTimer);
+    target.killTimer?.clear();
     const how = exitText(code, signal);
     if (worker === target) {
       worker = null;
@@ -612,7 +613,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
         failLoad(new EngineError("cancelled", "the load was cancelled"));
         kill(spawned);
       };
-      const timer = setTimeout(() => {
+      const timer = awakeTimeout(() => {
         failLoad(
           new EngineError("deadline", withTail(`no ready within ${deadlines.readyMs} ms`, spawned)),
         );
@@ -625,7 +626,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
         resolve,
         reject,
         cleanup: () => {
-          clearTimeout(timer);
+          timer.clear();
           signal?.removeEventListener("abort", onAbort);
         },
       };
@@ -749,7 +750,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
       state = "busy";
       const deadlineMs = deadlines.requestBaseMs + deadlines.requestPerAudioSecondMs * durationSec;
       current.timers.push(
-        setTimeout(
+        awakeTimeout(
           () =>
             stopRequest(
               current,
