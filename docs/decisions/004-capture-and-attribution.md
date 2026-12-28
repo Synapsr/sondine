@@ -1,7 +1,7 @@
 # 004 — Capture, sources, and app attribution
 
 Status: Proposed — 2026-11-02; app attribution replaced by ADR 026 (a tap per
-app playing sound, 2026-11-09)
+app playing sound, 2026-11-09); the spool's group commit amended 2026-12-28
 
 ## Context
 
@@ -31,7 +31,9 @@ about 1.4 % of a core outside Sondine's own processes.
   validated call device, then an allowlisted default. Bluetooth mics only
   through call-follow or explicit consent.
 - Full-signal spool (24 h / 4 GiB) committed every 2 s with CRC and manifest;
-  speech regions and VAD-rejected gated audio outlive it.
+  speech regions and VAD-rejected gated audio outlive it. A gap does not
+  commit: what lies between gaps is committed together (« Group commit »,
+  amended 2026-12-28).
 - Echo handled as evidence: route prior, envelope correlation, word-level
   dedup, a self-playback reference; Voice Processing I/O rejected. Built for
   Sondine's own playback by ADR 035 (its reference and envelope correlation),
@@ -138,3 +140,86 @@ about 1.4 % of a core outside Sondine's own processes.
   microphone and the tap 5 s before the clamshell sleep, no IO ran during
   the six dark wakes of the next 63 min, and both started again 3.4 s after
   the lid opened.
+
+## Group commit (amended 2026-12-28)
+
+On the maintainer's Mac, the microphone (96 kHz, blocks of 4,096 frames, 43 ms)
+lost 11 to 70 s of sound in a minute or two after a wake from hibernation or
+under a load of 48 to 73: 35 to 128 `ring_overflow` gaps each time, median
+128 to 256 ms, with most often one single 43 ms block recorded between two
+gaps. Not new: 0.29.0 and before did the same.
+
+**Why.** The spool committed at every gap (`markGap` flushed what was
+pending): a write, a `fsync` of the PCM file, a `fsync` of the manifest. Once
+the drain was behind and the ring full, the drain freed one block at a time
+and the IO put one block back in its place, so every block drained came after
+a gap, and each 43 ms block cost two `fsync`s. With `fsync`s slower than about
+21 ms each (a busy disk: 18.6 GB of swap, core's retention passes taking 8 to
+12 s), the drain stayed at one block per commit, and each commit's wait made
+the next gap. It lasted until the disk was fast again. At 48 kHz (85 ms
+blocks) it takes `fsync`s twice as slow, which is why the taps were spared. A
+stall alone (12 s) loses one gap and catches up; a slow disk alone, up to 1 s
+a `fsync`, loses nothing: the loop needs a full ring and a disk that is slow,
+both at once.
+
+**Decided**:
+
+- A gap does not commit. Pending audio is a list of segments, one per stretch
+  between gaps. A commit is due once 2 s of run time, audio and gaps together,
+  has passed since the first pending sample, so heard sound never waits longer
+  in memory than it did. A pause, an epoch, a close (shutdown) and a file's end
+  commit every segment, as before.
+- The group commit writes every segment's bytes in one PCM write and one
+  `fsync`, then each segment's records (the gaps before it, its commit, the
+  envelope frames and regions that would have gone with it) in one manifest
+  write and one `fsync`. Same records, same events per segment, in the same
+  order: core and recovery read it unchanged
+  (`packages/protocol/fixtures/spool/grouped-commit.jsonl`, imported by
+  `spool-reconciler.test.ts`). A group never spans two files.
+- A failure in a group commits nothing: the PCM file is cut back to its last
+  commit, the outage starts at the group's first segment, the gaps inside it
+  are not written (the outage's gap covers them), and the retry is unchanged.
+- A crash keeps the group's complete commit records (each verified by its
+  CRC) and cuts the rest, as for one commit. A crash after the PCM write and
+  before the first record of the gap that follows a kept commit records the
+  loss from the last record kept, for the bytes found, as a single commit
+  would: the samples after it were never imported, and core closes the run
+  there (tested at every byte of a group's records).
+- A hold silences every pending segment from its start, and the envelope
+  frames with them; the ring's blocks after it are cut as before.
+- Core writes one local span, `capture.ring-behind`, when a health window
+  shows a track's ring more than 1 s behind: the track's kind, the high
+  water, the worst `spool-fsync` and `manifest-fsync`, the ring's overflows
+  and dropped samples. Only in `diagnostics/spans.jsonl`; no app or device
+  name, nothing in the anonymous report.
+- Not done: raising the drain's priority while it is behind, which is not
+  measured yet. A drain starved of CPU still loses what the ring cannot hold,
+  as one gap per overrun, but it no longer loses more once it gets the CPU
+  back.
+
+**Measured** (`ring-overflow-bench-tests.swift`, opt-in `SONDINE_BENCH_RING=1`:
+the fake HAL on a clock driven by hand, the drain every 256 ms, each `fsync`
+costing virtual time while the IO goes on). A drain starved for 30 s (about
+120 ms a block) fills the ring; then 120 s of a disk whose `fsync` takes the
+time below; then 60 s of a fast disk. Sound lost in the 120 s:
+
+| `fsync` | 96 kHz before       | 96 kHz after   | 48 kHz before | 48 kHz after |
+| ------- | ------------------- | -------------- | ------------- | ------------ |
+| 25 ms   | 1.9 s (44 gaps)     | 0              | 0             | 0            |
+| 40 ms   | 18.8 s (441 gaps)   | 43 ms (1 gap)  | 0             | 0            |
+| 60 ms   | 78.8 s (1,020 gaps) | 85 ms (1 gap)  | 0             | 0            |
+| 100 ms  | 120.4 s (765 gaps)  | 171 ms (1 gap) | 0             | 0            |
+| 150 ms  | 131.2 s (510 gaps)  | 0              | 0             | 0            |
+
+Before, at 150 ms, the gaps had the maintainer's shape: median 256 ms, 43 ms
+kept between two, and 1,022 `fsync`s in the 120 s; after, 152. On the
+runner (M2, 16 GB, a debug build, load about 26), a 43 ms block at 96 kHz
+costs 0.3 ms to drain without its syncs, and a drain catching up through a gap
+before every block syncs 0.17 times a block instead of 2.00.
+
+At rest, nothing changes (the path without a gap is the same):
+`sondine-audio` release on the fake hardware, no client load, 120 s after
+10 s to settle, two runs each (`helper-latency-bench.test.ts`,
+`SONDINE_BENCH_IDLE=120`): 0.89 and 1.09 s of CPU before, 0.81 and 0.82 s
+after, 0.6 to 0.8 %, 11 MB both, no idle wakeup reported by `top` either way;
+62 `fsync`s a minute for one track, before and after.

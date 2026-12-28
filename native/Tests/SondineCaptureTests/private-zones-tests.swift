@@ -462,6 +462,54 @@ struct PrivateZonesTests {
         #expect(pcm.dropFirst(8_100).allSatisfy { $0 == 0 })
     }
 
+    /// A hold whose start the drain learns while it catches up (2026-12-28): the blocks still in
+    /// the ring are cut at the hold's start, or, when the drain already took them into the
+    /// commit buffer, between gaps (group commit), they are stored as silence from it on. No
+    /// sample after the hold's start is ever written.
+    @Test(arguments: [false, true])
+    func aHoldDuringACatchUpWritesNothingAfterItsStart(drainedFirst: Bool) throws {
+        let late = try Mac { $0.holds.screen = true }
+        late.run(seconds: 0.5)
+        let kept = try #require(late.engine.queue.sync { late.engine.mic?.processor.nextSampleIndex })
+        // Four blocks of 100 ms, 200 ms of IO missing before each (a gap after the first), not
+        // drained yet; the screen went away half-way through the third.
+        var seen: ClockAnchor?
+        for block in 0..<4 {
+            late.clock.advance(seconds: 0.2)
+            late.deliverMicrophone(frames: 4_800)
+            if block == 2 {
+                late.clock.advance(seconds: 0.05)
+                seen = late.clock.anchor()
+                late.clock.advance(seconds: 0.05)
+            } else {
+                late.clock.advance(seconds: 0.1)
+            }
+        }
+        if drainedFirst { late.engine.drainNow() }
+        late.engine.queue.sync { late.engine.screenChanged(true, at: try! #require(seen)) }
+        late.harness.settle()
+        let close = try #require(late.recorder.trackCloses.last { $0.trackKey == Self.micTrack })
+        #expect(close.reason == .held)
+        late.engine.stop()
+
+        let pcm = try AppTapsTests.pcm(root: late.harness.directory.url.appending(path: "spool", directoryHint: .isDirectory), trackKey: Self.micTrack)
+        // Heard before the hold: the first 0.5 s and two and a half blocks.
+        let heard = Int(kept) + 4_000
+        let firstSilent = pcm.lastIndex { $0 != 0 }.map { $0 + 1 } ?? 0
+        #expect(abs(firstSilent - heard) <= 64, "last sample heard \(firstSilent), expected \(heard)")
+        // PCM16 rounds some of the quiet noise to zero, never a stretch of it.
+        #expect(pcm.prefix(heard - 64).filter { $0 == 0 }.count < heard / 100)
+        // Drained first, the third block's rest and the fourth are in the commit buffer and
+        // stored as silence; otherwise they never leave the ring.
+        #expect(abs(pcm.count - (drainedFirst ? Int(kept) + 6_400 : heard)) <= 64)
+        let gaps = late.recorder.all.flatMap { event -> [GapSpan] in
+            if case .commit(let commit) = event { commit.gaps } else { [] }
+        }
+        // The gaps before the hold's start are kept; the last one, after it, only when its
+        // block was drained before the hold was known.
+        #expect(gaps.filter { $0.reason == .stall }.count == (drainedFirst ? 3 : 2))
+    }
+
     // MARK: Pure logic
 
     @Test func aWindowAcrossMidnightBelongsToItsStartDay() {

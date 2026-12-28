@@ -136,7 +136,9 @@ struct EngineHarness {
         screen: FakeScreenState = FakeScreenState(),
         networks: FakeNetworks = FakeNetworks(),
         timeZone: TimeZone = TimeZone(identifier: "Europe/Paris")!,
-        configure: (inout CaptureOptions) -> Void = { _ in }
+        configure: (inout CaptureOptions) -> Void = { _ in },
+        makeFileSystem: @escaping () -> any SpoolFileSystem = { PosixSpoolFileSystem() },
+        wrapClock: (ManualClock) -> any HostClock = { $0 }
     ) throws {
         self.hal = hal
         self.foreground = foreground
@@ -160,8 +162,9 @@ struct EngineHarness {
             screen: screen,
             networks: networks,
             wallClock: wallClock,
-            clock: clock,
+            clock: wrapClock(clock),
             spoolRoot: directory.url.appending(path: "spool", directoryHint: .isDirectory),
+            makeFileSystem: makeFileSystem,
             options: options
         )
         engine = CaptureEngine(environment: environment)
