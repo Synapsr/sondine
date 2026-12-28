@@ -9,6 +9,8 @@ import {
   type EngineState,
   type TranscribeOptions,
 } from "../contract.ts";
+import { DICOW_MANIFEST } from "../dicow.ts";
+import { spaceAfterMarks } from "../mark-spacing.ts";
 import { NEMOTRON_ARTIFACT } from "../models/catalog.ts";
 import { NEMOTRON_CAPABILITIES, NEMOTRON_MANIFEST } from "../nemotron.ts";
 import { END_TOLERANCE_SEC } from "../speech-cpp/output.ts";
@@ -356,7 +358,7 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
     engine: ServedEngine | null,
   ): AsrResult {
     checkTimes(result, durationSec);
-    return {
+    const received: AsrResult = {
       requestId: request.id,
       text: result.text,
       stop: result.stop,
@@ -378,6 +380,8 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
       },
       metrics: { audioMs: Math.round(durationSec * 1000), computeMs: result.computeMs },
     };
+    // DiCoW on the server writes its words as on this Mac: the same spaces after marks.
+    return engine?.id === DICOW_MANIFEST.id ? spaceAfterMarks(received).result : received;
   }
 
   return {

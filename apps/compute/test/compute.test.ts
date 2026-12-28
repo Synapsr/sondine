@@ -1210,6 +1210,20 @@ describe("dicow compute engine", () => {
     });
   });
 
+  it("spaces a mark DiCoW glued to the next word, as on this Mac; Nemotron's text as sent", async () => {
+    const glued = async (request: AsrRequest) => heard(request, "jeudi,on");
+    const fromDicow = await serve(glued, { engine: dicow });
+    const spaced = await remote(fromDicow.link()).transcribe(request(audio(RATE)));
+    expect(spaced.text).toBe("jeudi, on");
+    expect(spaced.segments[0]?.tokens).toEqual([
+      { startSec: 0, endSec: 0.375, text: "jeudi," },
+      { startSec: 0.375, endSec: 0.5, text: " on" },
+    ]);
+    const fromNemotron = await serve(glued);
+    const kept = await remote(fromNemotron.link()).transcribe(request(audio(RATE)));
+    expect(kept.text).toBe("jeudi,on");
+  });
+
   it("names Nemotron on a Nemotron server, as before", async () => {
     const { link } = await serve();
     const result = await remote(link()).transcribe(request(audio(RATE)));
