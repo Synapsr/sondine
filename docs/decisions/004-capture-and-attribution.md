@@ -1,7 +1,8 @@
 # 004 — Capture, sources, and app attribution
 
 Status: Proposed — 2026-11-02; app attribution replaced by ADR 026 (a tap per
-app playing sound, 2026-11-09); the spool's group commit amended 2026-12-28
+app playing sound, 2026-11-09); the spool's group commit amended 2026-12-28;
+recovery at start amended 2026-12-28
 
 ## Context
 
@@ -223,3 +224,78 @@ At rest, nothing changes (the path without a gap is the same):
 `SONDINE_BENCH_IDLE=120`): 0.89 and 1.09 s of CPU before, 0.81 and 0.82 s
 after, 0.6 to 0.8 %, 11 MB both, no idle wakeup reported by `top` either way;
 62 `fsync`s a minute for one track, before and after.
+
+## Recovery at start (amended 2026-12-28)
+
+On the maintainer's Mac, opening the 0.30.1 candidate, the microphone started
+67 s after the app: 44 s of CPU in the helper, and core lost `helper.session`
+11 times meanwhile (its `hello` waits 5 s; the helper answers it on the
+engine's queue, after recovery). The previous start, two days before, took
+about 31 s: the cost grew with use. Nothing was recorded in that time.
+
+**Why.** Recovery read and decoded in full the newest manifest of every run in
+the spool, before any device started. Retention unlinks the PCM of old runs
+and keeps their manifests (ADR 016): on that Mac 23,354 manifests (2.7 GB) in
+18,823 runs, 18,823 decoded at each start (784 MB), of which 89 (5 MB) still
+had their PCM. For the others recovery parsed everything and then changed
+nothing (`missingData`). The profile of a generated spool of the same shape:
+95 % of the helper's samples in `JSONDecoder` on manifest lines.
+
+**Decided**:
+
+- A run folder that holds no PCM file is not opened. A header names a sibling
+  `.pcm` (validated), so without one recovery has nothing to cut or journal:
+  a torn last line, a header cut mid-line, a header whose PCM was never
+  created (a crash between the two files), a retention pass interrupted after
+  an unlink all ended as `unreadable`, `missingData` or an intact file with no
+  commit, unchanged. A crash after the PCM's creation and before its first
+  commit leaves the PCM, and its bytes are cut as before. A folder that still
+  holds an older PCM file while its newest is gone (retention unlinked them in
+  that order) is read as before.
+- `report.lostSamples`, the « samples were lost » of the `spool.recovered`
+  warning, counts only what repairs cut: a `missingData` file's samples were
+  unlinked by retention, not lost.
+- A run folder that holds manifests and no PCM, unchanged for 10 minutes, is
+  named in `<spool>/.runs-without-pcm` and not listed again: no writer adds a
+  file to the folder of a run that ended (a run's folder is its run id), and
+  the 10 minutes keep out a folder a helper still quitting could be opening.
+  The file is written atomically and only read by recovery; core's walkers
+  skip files at the spool's root. Missing, from another version, or naming a
+  folder gone since: a full walk, and it is written again.
+- A file still holding its PCM is checksummed until two boots have found it
+  intact. The CRCs catch what a power cut lost after `fsync` (blocks the drive
+  never wrote): a process crash cannot fail them, and once a boot after the
+  last write read the file back from the disk, intact, no later check can find
+  less. Recovery marks an intact file (`app.sondine.spool-verified` extended
+  attribute on the PCM: the boot session, both files' size and modification
+  time, the manifest's name, the commits it kept). While both stamps match, a
+  mark of this boot spares the whole file; a mark of an earlier boot gets one
+  more check, after which the file is settled for good. Any change to either
+  file (a repair, a tail, a torn line) is a full check. A mark that is lost
+  costs one check; setting it leaves the modification time alone.
+- Unchanged: every guarantee above (the gap synced before any cut, crash at
+  any step finished by the next run, idempotence), the files of a run before
+  its newest (complete when the writer rotated), and the order: recovery still
+  runs on the engine's queue before the devices start. With the start bounded,
+  core's 5 s `hello` no longer runs out, so the session is not lost, the
+  helper is not shown as disconnected, and a dictation asked at start is
+  answered once recovery ends (`ready` under 0.2 s here).
+
+**Measured** (`sondine-bench capture-start run`, generated spools: 89 runs
+with 2.1 MB of seeded noise each, a quarter of the runs with an earlier
+10 min file, manifests about 115 KB on average; release `sondine-audio`, fake
+hardware, from spawn to the first drained microphone block; each spool in an
+APFS disk image on an external USB SSD, detached and attached again before
+each cold start; median of three, load under 20):
+
+| old runs | before, cold | before, warm | after, cold | after, warm | helper CPU before → after |
+| -------: | -----------: | -----------: | ----------: | ----------: | ------------------------: |
+|        0 |        1.0 s |        0.5 s |      0.36 s |      0.37 s |             0.25 → 0.03 s |
+|    5,000 |       13.0 s |       10.2 s |      0.43 s |      0.40 s |             10.2 → 0.06 s |
+|   20,000 |       50.1 s |       49.4 s |      0.45 s |      0.40 s |             40.1 → 0.08 s |
+
+The first start after the update checks every live file and lists every
+folder once: 1.5, 1.3 and 2.1 s cold. The first start after a reboot checks
+the live files marked in the previous boot once more: at most the first
+start's cost at 0 old runs, 1.5 s here for 188 MB of PCM on this disk. At 20,000 old runs the folder walk alone, warm, was
+0.42 s for 20,182 folders: the index is what makes the start flat.

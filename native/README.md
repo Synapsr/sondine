@@ -98,7 +98,11 @@ scripts/tap-probe-app.sh taps.jsonl [--counts 0,1,2,4,8] [--seconds 60]  # cost 
 - **Recovery**: `SpoolRecovery.recover(directory:)` before any writer opens the spool; it cuts
   each PCM file to its last CRC-verified commit, drops torn or invalid trailing lines, and
   appends a `recovery-truncated` gap. The gap is synced before anything is cut, so a crash
-  during recovery is finished by the next run. Idempotent.
+  during recovery is finished by the next run. Idempotent. Its cost does not grow with the
+  spool's history (ADR 004, « Recovery at start »): a run folder without a PCM file is not
+  opened, and a file found intact gets a mark (`app.sondine.spool-verified` xattr) that spares
+  it the checksum until its stamps change, in that boot, and for good once a later boot found
+  it unchanged.
 
 ## Capture-gate defaults (`SpeechActivityParameters`)
 

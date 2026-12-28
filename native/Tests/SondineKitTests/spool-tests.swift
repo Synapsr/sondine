@@ -643,9 +643,14 @@ struct SpoolFixture {
         try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
         let garbage = Data("not json\n".utf8)
         try garbage.write(to: run.appending(path: "0000.jsonl"))
+        // Without a PCM file next to it there is nothing to repair: it is not even read.
+        #expect(try SpoolRecovery.recover(directory: directory.url).files.isEmpty)
+        let pcm = Data(repeating: 0x5A, count: 1_000)
+        try pcm.write(to: run.appending(path: "0000.pcm"))
         let file = try #require(try SpoolRecovery.recover(directory: directory.url).files.first)
         #expect(file.status == .unreadable)
         #expect(try Data(contentsOf: run.appending(path: "0000.jsonl")) == garbage)
+        #expect(try Data(contentsOf: run.appending(path: "0000.pcm")) == pcm)
     }
 
     @Test func newestFileOptionSkipsCompletedFiles() throws {

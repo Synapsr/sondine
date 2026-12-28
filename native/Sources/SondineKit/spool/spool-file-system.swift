@@ -37,6 +37,34 @@ public struct SpoolFileHandle: Sendable, Hashable {
     public let path: String
 }
 
+/// A directory entry, typed by the listing itself (no `stat` per entry).
+public struct SpoolDirectoryEntry: Sendable, Hashable {
+    public enum Kind: Sendable, Hashable {
+        case directory, file
+        /// A link or anything else: recovery neither follows nor opens it.
+        case other
+    }
+
+    public var name: String
+    public var kind: Kind
+
+    public init(name: String, kind: Kind) {
+        self.name = name
+        self.kind = kind
+    }
+}
+
+/// What tells recovery a file is unchanged since it last looked: its size and modification time.
+public struct SpoolFileStamp: Sendable, Hashable, Codable {
+    public var size: Int64
+    public var modifiedNs: Int64
+
+    public init(size: Int64, modifiedNs: Int64) {
+        self.size = size
+        self.modifiedNs = modifiedNs
+    }
+}
+
 /// File operations the spool needs. Tests inject failures (disk full, I/O errors) through it.
 public protocol SpoolFileSystem: AnyObject {
     func createDirectory(at url: URL) throws
@@ -55,6 +83,27 @@ public protocol SpoolFileSystem: AnyObject {
     func contentsOfDirectory(at url: URL) throws -> [URL]
     func fileExists(at url: URL) -> Bool
     func isDirectory(at url: URL) -> Bool
+    /// The entries of a directory, without `.` and `..`.
+    func listDirectory(at url: URL) throws -> [SpoolDirectoryEntry]
+    /// Size and modification time of the file at `url`, nil when it cannot be read.
+    func stamp(at url: URL) -> SpoolFileStamp?
+    /// Recovery's verification mark on a PCM file (`SpoolRecovery`), nil when there is none.
+    func verificationMark(at url: URL) -> Data?
+    /// Best effort: a mark that is lost only costs a checksum at the next start.
+    func setVerificationMark(_ mark: Data, at url: URL)
+}
+
+extension SpoolFileSystem {
+    public func listDirectory(at url: URL) throws -> [SpoolDirectoryEntry] {
+        try contentsOfDirectory(at: url).map { entry in
+            SpoolDirectoryEntry(name: entry.lastPathComponent, kind: isDirectory(at: entry) ? .directory : .file)
+        }
+    }
+
+    /// Without stamps no mark ever matches: every file is checked in full.
+    public func stamp(at url: URL) -> SpoolFileStamp? { nil }
+    public func verificationMark(at url: URL) -> Data? { nil }
+    public func setVerificationMark(_ mark: Data, at url: URL) {}
 }
 
 /// POSIX implementation: explicit-offset `pwrite`, `fsync`/`fcntl` syncs, no buffering.
@@ -158,6 +207,67 @@ public final class PosixSpoolFileSystem: SpoolFileSystem {
     public func isDirectory(at url: URL) -> Bool {
         var directory: ObjCBool = false
         return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &directory) && directory.boolValue
+    }
+
+    public func listDirectory(at url: URL) throws -> [SpoolDirectoryEntry] {
+        let path = url.path(percentEncoded: false)
+        guard let directory = opendir(path) else { throw SpoolIOError.from(errno: errno, operation: "list", path: path) }
+        defer { closedir(directory) }
+        var entries: [SpoolDirectoryEntry] = []
+        while true {
+            errno = 0
+            guard let entry = readdir(directory) else {
+                if errno != 0 { throw SpoolIOError.from(errno: errno, operation: "list", path: path) }
+                return entries
+            }
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { raw in
+                String(decoding: raw.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+            }
+            if name == "." || name == ".." { continue }
+            var type = Int32(entry.pointee.d_type)
+            if type == DT_UNKNOWN {
+                var info = stat()
+                type = lstat(path + "/" + name, &info) == 0 ? Self.direntType(info.st_mode) : DT_UNKNOWN
+            }
+            let kind: SpoolDirectoryEntry.Kind = switch type {
+            case DT_DIR: .directory
+            case DT_REG: .file
+            default: .other
+            }
+            entries.append(SpoolDirectoryEntry(name: name, kind: kind))
+        }
+    }
+
+    public func stamp(at url: URL) -> SpoolFileStamp? {
+        var info = stat()
+        guard stat(url.path(percentEncoded: false), &info) == 0 else { return nil }
+        let modified = Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
+        return SpoolFileStamp(size: Int64(info.st_size), modifiedNs: modified)
+    }
+
+    /// An extended attribute: it goes with the PCM file, and changing it leaves the
+    /// modification time alone.
+    static let markAttribute = "app.sondine.spool-verified"
+
+    public func verificationMark(at url: URL) -> Data? {
+        let path = url.path(percentEncoded: false)
+        var buffer = [UInt8](repeating: 0, count: 1_024)
+        let count = getxattr(path, Self.markAttribute, &buffer, buffer.count, 0, 0)
+        return count > 0 ? Data(buffer.prefix(count)) : nil
+    }
+
+    public func setVerificationMark(_ mark: Data, at url: URL) {
+        _ = mark.withUnsafeBytes { raw in
+            setxattr(url.path(percentEncoded: false), Self.markAttribute, raw.baseAddress, raw.count, 0, 0)
+        }
+    }
+
+    private static func direntType(_ mode: mode_t) -> Int32 {
+        switch mode & S_IFMT {
+        case S_IFDIR: DT_DIR
+        case S_IFREG: DT_REG
+        default: DT_UNKNOWN
+        }
     }
 
     private func open(_ url: URL, flags: Int32, operation: String) throws -> SpoolFileHandle {

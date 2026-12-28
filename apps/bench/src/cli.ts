@@ -4,6 +4,7 @@ import { formatResult, compareResults } from "./budget/report.ts";
 import { loadResult, runBudget } from "./budget/run.ts";
 import { scenarioIdSchema, scenarios, SCENARIO_IDS } from "./budget/scenarios.ts";
 import { asrUsage, goldenUsage } from "./asr/usage.ts";
+import { captureStartUsage } from "./capture-start/usage.ts";
 import { journalUsage } from "./journal/usage.ts";
 import { sameMomentUsage } from "./same-moment/usage.ts";
 import { perfUsage } from "./perf/usage.ts";
@@ -43,6 +44,8 @@ ${SCENARIO_IDS.map((id) => `  ${id.padEnd(5)} ${scenarios[id].title}`).join("\n"
 ${asrUsage}
 
 ${goldenUsage}
+
+${captureStartUsage}
 
 ${journalUsage}
 
@@ -94,6 +97,11 @@ async function main(argv: readonly string[]): Promise<number> {
     allowExtensionlessTs();
     const { asrMain } = await import("./asr/cli.ts");
     return asrMain(command, rest, (message) => new UsageError(message));
+  }
+  if (group === "capture-start") {
+    allowExtensionlessTs();
+    const { captureStartMain } = await import("./capture-start/cli.ts");
+    return captureStartMain(command, rest, (message) => new UsageError(message));
   }
   if (group === "journal") {
     allowExtensionlessTs();
