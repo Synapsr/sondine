@@ -22,6 +22,7 @@ import {
   type SourceChunk,
 } from "@sondine/db";
 import {
+  awakeTimeout,
   createSelfEchoDetector,
   EnvelopeBuilder,
   SELF_ECHO_THRESHOLDS,
@@ -648,8 +649,9 @@ export function runTool(
   const child = spawn(binary, [...args], {
     stdio: ["pipe", "pipe", "pipe"],
     signal,
-    timeout: TOOL_TIMEOUT_MS,
   });
+  // Awake time, as every engine's deadline: a sleep is not the tool hanging.
+  const deadline = awakeTimeout(() => child.kill(), TOOL_TIMEOUT_MS);
   let stderr = "";
   child.stderr.on("data", (chunk: Buffer) => {
     stderr = (stderr + chunk.toString("utf8")).slice(-4000);
@@ -657,8 +659,14 @@ export function runTool(
   // The tool may exit before it read everything (EPIPE): its exit says why.
   child.stdin.on("error", () => undefined);
   const done = new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code, stderr }));
+    child.on("error", (error) => {
+      deadline.clear();
+      reject(error);
+    });
+    child.on("close", (code) => {
+      deadline.clear();
+      resolve({ code, stderr });
+    });
   });
   // The caller reads stdout before it awaits `done`: a spawn failure or an
   // abort rejects it meanwhile, which must not count as unhandled.

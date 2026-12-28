@@ -26,6 +26,7 @@ export {
   type TextResult,
   type TranscribeOptions,
 } from "./contract.ts";
+export { AWAKE_STEP_MS, awakeTimeout, type AwakeTimer } from "./awake-timer.ts";
 export {
   DIARIZER_CLOSE_GRACE_MS,
   parseDiarization,

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { SpeechPiece } from "@sondine/db";
+import { awakeTimeout } from "@sondine/engines";
 import * as z from "zod";
 import type { ReadTrackAudio } from "../audio/track-audio";
 
@@ -40,18 +41,23 @@ export function embed(
     const child = spawn(tool.binary, ["embed", "--model", tool.model], {
       stdio: ["pipe", "pipe", "pipe"],
       signal,
-      timeout: TOOL_TIMEOUT_MS,
     });
+    // Awake time, as every engine's deadline: a sleep is not the tool hanging.
+    const deadline = awakeTimeout(() => child.kill(), TOOL_TIMEOUT_MS);
     const out: Buffer[] = [];
     let err = "";
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => {
       err = (err + chunk.toString("utf8")).slice(-2000);
     });
-    child.on("error", reject);
+    child.on("error", (error) => {
+      deadline.clear();
+      reject(error);
+    });
     // The tool may exit before it read everything (EPIPE): its exit says why.
     child.stdin.on("error", () => undefined);
     child.on("close", (code) => {
+      deadline.clear();
       if (code !== 0) {
         reject(new Error(`sondine-voice exited with ${code}: ${err.trim()}`));
         return;

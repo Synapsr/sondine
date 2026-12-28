@@ -4,6 +4,7 @@ import { access, lstat, rm } from "node:fs/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import * as z from "zod";
+import { awakeTimeout, type AwakeTimer } from "../awake-timer.ts";
 import {
   EngineError,
   type EngineManifest,
@@ -109,7 +110,7 @@ interface Server {
   ready: boolean;
   done: boolean;
   expectedExit: boolean;
-  killTimer: NodeJS.Timeout | null;
+  killTimer: AwakeTimer | null;
 }
 
 function stderrRing(limit: number) {
@@ -216,7 +217,7 @@ export function createLlamaServerEngine(options: LlamaServerEngineOptions): Text
     child.on("close", (code, signal) => {
       const during: EngineState = !target.ready ? "loading" : busy ? "busy" : state;
       target.done = true;
-      if (target.killTimer !== null) clearTimeout(target.killTimer);
+      target.killTimer?.clear();
       if (server === target) {
         server = null;
         state = "absent";
@@ -305,8 +306,10 @@ export function createLlamaServerEngine(options: LlamaServerEngineOptions): Text
     const polling = new AbortController();
     const stop = () => polling.abort();
     signal?.addEventListener("abort", stop, { once: true });
+    const late = new AbortController();
+    const readyDeadline = awakeTimeout(() => late.abort(), deadlines.readyMs);
     try {
-      while (performance.now() - startedAt < deadlines.readyMs) {
+      while (!late.signal.aborted) {
         if (spawned.done) {
           throw new EngineError(
             "load_failed",
@@ -336,6 +339,7 @@ export function createLlamaServerEngine(options: LlamaServerEngineOptions): Text
         ? error
         : new EngineError("load_failed", String(error), { cause: error });
     } finally {
+      readyDeadline.clear();
       signal?.removeEventListener("abort", stop);
     }
   }
@@ -369,7 +373,7 @@ export function createLlamaServerEngine(options: LlamaServerEngineOptions): Text
       controller.abort(new EngineError("cancelled", `request ${request.id} was cancelled`));
     if (opts.signal?.aborted === true) onAbort();
     else opts.signal?.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(
+    const timer = awakeTimeout(
       () =>
         controller.abort(
           new EngineError(
@@ -467,7 +471,7 @@ export function createLlamaServerEngine(options: LlamaServerEngineOptions): Text
         cause: error,
       });
     } finally {
-      clearTimeout(timer);
+      timer.clear();
       opts.signal?.removeEventListener("abort", onAbort);
       if (inFlight === controller) inFlight = null;
       if (state === "busy") state = "ready";
@@ -506,7 +510,7 @@ export function createLlamaServerEngine(options: LlamaServerEngineOptions): Text
     state = "unloading";
     inFlight?.abort(new EngineError("cancelled", "the engine unloaded"));
     target.child.kill("SIGTERM");
-    target.killTimer = setTimeout(
+    target.killTimer = awakeTimeout(
       () => kill(target),
       resources.unloadLatencyMs + deadlines.unloadGraceMs,
     );

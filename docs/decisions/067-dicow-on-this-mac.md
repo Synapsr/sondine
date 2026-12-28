@@ -816,7 +816,8 @@ the fix: the Cloud's (ADR 066), on this Mac too.
 - **Never beside DiCoW.** Core stops DiCoW's worker before it starts the
   pass (the next request would stop it anyway, so it costs no load), then
   one process per request at the lowest priority, its deadline 30 s and
-  50 ms for each second of audio (195 s for 55 min). A process that dies
+  50 ms for each second of audio (195 s for 55 min), of awake time
+  (ADR 016, « Worker »). A process that dies
   within 5 s is started once more (the Cloud's rule), never after a cancel,
   a timeout or a changed word.
 - **Never fails a transcription.** Without the helper or the model's files,
