@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.30.0 — <date>
+## 0.30.0 — 2026-12-28
 
 Nothing gets lost: a dictation is no longer dropped when the Mac is busy, and your Vocabulary's names come out right more often.
 
