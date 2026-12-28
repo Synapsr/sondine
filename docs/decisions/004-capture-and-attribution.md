@@ -187,6 +187,11 @@ both at once.
   there (tested at every byte of a group's records).
 - A hold silences every pending segment from its start, and the envelope
   frames with them; the ring's blocks after it are cut as before.
+- Core writes one local span, `capture.ring-behind`, when a health window
+  shows a track's ring more than 1 s behind: the track's kind, the high
+  water, the worst `spool-fsync` and `manifest-fsync`, the ring's overflows
+  and dropped samples. Only in `diagnostics/spans.jsonl`; no app or device
+  name, nothing in the anonymous report.
 - Not done: raising the drain's priority while it is behind, which is not
   measured yet. A drain starved of CPU still loses what the ring cannot hold,
   as one gap per overrun, but it no longer loses more once it gets the CPU

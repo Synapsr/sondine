@@ -1,11 +1,39 @@
 import type { HealthWindow, Status } from "@sondine/api";
-import type { ClockAnchor, HelperEvent } from "@sondine/protocol";
+import type { ClockAnchor, HealthEvent, HelperEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, PubSub, Ref, Stream, SubscriptionRef } from "effect";
 import { HelperClient } from "../helper/helper-client";
 import { log } from "../log";
 import { applyHelperEvent, healthWindow, initialStatus, problem } from "./status-model";
 
 const HEALTH_WINDOWS = 240;
+
+/**
+ * A track whose ring got more than 1 s behind in a health window, for one
+ * local span (`capture.ring-behind`, diagnostics/spans.jsonl, 2026-12-28):
+ * its kind, how far, its worst syncs and what the ring dropped. Never an app's
+ * or a device's name, never in the anonymous report.
+ */
+export function ringBehind(event: HealthEvent): Record<string, string | number>[] {
+  return event.tracks
+    .filter((track) => track.ringHighWaterMs > 1_000)
+    .map((track) => {
+      const worstMs = (stage: string) =>
+        Math.max(
+          0,
+          ...event.stages
+            .filter((s) => s.stage === stage && s.trackKey === track.trackKey)
+            .map((s) => s.max),
+        ) / 1e6;
+      return {
+        trackKind: track.trackKey.split(":")[0] ?? "",
+        ringHighWaterMs: track.ringHighWaterMs,
+        spoolFsyncMaxMs: worstMs("spool-fsync"),
+        manifestFsyncMaxMs: worstMs("manifest-fsync"),
+        ringOverflows: track.ringOverflows,
+        droppedSamples: track.droppedSamples,
+      };
+    });
+}
 
 export interface CoreStateService {
   readonly status: SubscriptionRef.SubscriptionRef<Status>;
@@ -68,6 +96,8 @@ export const statusProjectionLayer = Layer.effect(
           yield* Ref.update(state.health, (windows) =>
             [window, ...windows].slice(0, HEALTH_WINDOWS),
           );
+          for (const attributes of ringBehind(event))
+            yield* Effect.void.pipe(Effect.withSpan("capture.ring-behind", { attributes }));
         }
         if (event.type === "warning")
           log.warn("helper.warning", { code: event.code, message: event.message });
