@@ -115,66 +115,6 @@ import Testing
         #expect(after == before)
     }
 
-    /// Puts a folder's modification time an hour back.
-    private func age(_ folder: URL) {
-        var times = [timespec(tv_sec: time(nil) - 3_600, tv_nsec: 0), timespec(tv_sec: time(nil) - 3_600, tv_nsec: 0)]
-        #expect(utimensat(AT_FDCWD, folder.path(percentEncoded: false), &times, 0) == 0)
-    }
-
-    private func erasedRun(_ fixture: SpoolFixture, _ directory: String) throws -> URL {
-        let folder = try run(fixture, directory, commits: 2)
-        try FileManager.default.removeItem(at: folder.appending(path: "0000.pcm"))
-        return folder
-    }
-
-    @Test func settledFoldersWithoutPCMAreNotListedAgain() throws {
-        let fixture = try SpoolFixture()
-        let old = try (0..<5).map { try erasedRun(fixture, "input-Mic/old-\($0)") }
-        old.forEach(age)
-        // Erased a minute ago: a writer could still be opening it, so it is listed each time.
-        let recent = try erasedRun(fixture, "input-Mic/recent")
-        let live = try run(fixture, "input-Mic/live", commits: 2)
-        let index = fixture.directory.url.appending(path: RunsWithoutData.fileName)
-
-        _ = try SpoolRecovery.recover(directory: fixture.directory.url, onlyNewestFilePerRun: true, bootSession: nil)
-        let names = try String(contentsOf: index, encoding: .utf8).split(separator: "\n").map(String.init)
-        #expect(names == [RunsWithoutData.header] + (0..<5).map { "input-Mic/old-\($0)" })
-
-        let fileSystem = FaultInjectingFileSystem()
-        let report = try SpoolRecovery.recover(
-            directory: fixture.directory.url, fileSystem: fileSystem, onlyNewestFilePerRun: true, bootSession: nil
-        )
-        #expect(report.files.map(\.manifest) == ["input-Mic/live/0000.jsonl"])
-        for folder in old {
-            #expect(!fileSystem.listedPaths.contains { $0.hasPrefix(folder.path(percentEncoded: false)) })
-        }
-        #expect(fileSystem.listedPaths.contains { $0.hasPrefix(recent.path(percentEncoded: false)) })
-        #expect(fileSystem.listedPaths.contains { $0.hasPrefix(live.path(percentEncoded: false)) })
-
-        // A folder gone since is dropped from the file.
-        try FileManager.default.removeItem(at: old[0])
-        _ = try SpoolRecovery.recover(directory: fixture.directory.url, onlyNewestFilePerRun: true, bootSession: nil)
-        #expect(try String(contentsOf: index, encoding: .utf8).split(separator: "\n").count == 5)
-    }
-
-    @Test func aDamagedIndexOnlyCostsAListing() throws {
-        let fixture = try SpoolFixture()
-        let old = try erasedRun(fixture, "input-Mic/old")
-        age(old)
-        let live = try run(fixture, "input-Mic/live", commits: 2)
-        let index = fixture.directory.url.appending(path: RunsWithoutData.fileName)
-        // Another version's file is ignored; a good one hides only the erased run.
-        for text in ["something else\ninput-Mic/live\n", "\(RunsWithoutData.header)\ninput-Mic/old\n"] {
-            try Data(text.utf8).write(to: index)
-            let fileSystem = FaultInjectingFileSystem()
-            let report = try SpoolRecovery.recover(
-                directory: fixture.directory.url, fileSystem: fileSystem, onlyNewestFilePerRun: true, bootSession: nil
-            )
-            #expect(report.files.map(\.manifest) == ["input-Mic/live/0000.jsonl"])
-            #expect(fileSystem.listedPaths.contains { $0.hasPrefix(live.path(percentEncoded: false)) })
-        }
-    }
-
     @Test func aCrashBetweenThePCMAndItsFirstCommitIsStillCut() throws {
         let fixture = try SpoolFixture()
         let directory = try justOpened(fixture, "input-Mic/first")

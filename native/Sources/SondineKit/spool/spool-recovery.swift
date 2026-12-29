@@ -97,51 +97,6 @@ struct SpoolVerificationMark: Codable, Equatable {
     }
 }
 
-/// Run folders known to hold manifests and no PCM file, in a file at the spool's root, so that
-/// recovery does not list them again. Only an optimization: a missing or unreadable file, or a
-/// name it no longer holds, costs a listing, never a repair.
-struct RunsWithoutData {
-    static let fileName = ".runs-without-pcm"
-    static let header = "sondine-spool-runs-without-pcm 1"
-    /// A folder unchanged for this long is not the one a writer is opening (a header written,
-    /// its PCM not created yet), even if recovery ran beside a helper that was still quitting.
-    static let settleSeconds: Int64 = 600
-
-    private let url: URL
-    private let known: Set<String>
-    private var kept: [String] = []
-    private var added = false
-
-    init(root: URL) {
-        url = root.appending(path: Self.fileName, directoryHint: .notDirectory)
-        let text = (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        let lines = text.split(separator: "\n").map(String.init)
-        known = lines.first == Self.header ? Set(lines.dropFirst()) : []
-    }
-
-    /// A folder named in the file: it is kept there and not listed.
-    mutating func skip(_ relativePath: String) -> Bool {
-        guard known.contains(relativePath) else { return false }
-        kept.append(relativePath)
-        return true
-    }
-
-    mutating func add(_ relativePath: String, folder: URL, fileSystem: any SpoolFileSystem) {
-        guard !relativePath.isEmpty, !relativePath.contains("\n"), let stamp = fileSystem.stamp(at: folder) else { return }
-        let now = Int64(Date().timeIntervalSince1970 * 1_000_000_000)
-        guard stamp.modifiedNs < now - Self.settleSeconds * 1_000_000_000 else { return }
-        kept.append(relativePath)
-        added = true
-    }
-
-    /// Writes the folders seen in this walk, when they differ from the file's.
-    func save() {
-        guard added || kept.count != known.count else { return }
-        let text = ([Self.header] + kept.sorted()).joined(separator: "\n") + "\n"
-        try? Data(text.utf8).write(to: url, options: .atomic)
-    }
-}
-
 /// Brings a spool back to its last durable state after a crash or power loss (architecture §3):
 /// each PCM file is truncated to the end of its longest prefix of commits whose CRC matches,
 /// torn or invalid trailing manifest lines are removed, and the lost samples are recorded as a
@@ -152,9 +107,6 @@ struct RunsWithoutData {
 /// - A run folder that holds no PCM file has nothing to repair (a header names a sibling PCM
 ///   file, and without one recovery changes nothing), so its manifests are not opened. Retention
 ///   unlinks the PCM of old runs and keeps their manifests: most folders are such runs.
-/// - Such a folder, once unchanged for `RunsWithoutData.settleSeconds`, is named in
-///   `RunsWithoutData.fileName` at the spool's root and is not even listed again: no writer
-///   ever adds a file to the folder of a run that ended.
 /// - A file found intact is marked (`SpoolVerificationMark`) with both files' stamps and the
 ///   boot session. While the stamps match, the mark stands for the check in the boot that wrote
 ///   it; once a later boot checked the file again, unchanged, it is settled and never read again.
@@ -171,12 +123,7 @@ public enum SpoolRecovery {
         bootSession: String? = currentBootSession()
     ) throws -> SpoolRecoveryReport {
         var manifests: [URL] = []
-        var index = RunsWithoutData(root: directory)
-        try findManifests(
-            in: directory, relativePath: "", fileSystem: fileSystem, onlyNewestFilePerRun: onlyNewestFilePerRun,
-            index: &index, into: &manifests
-        )
-        index.save()
+        try findManifests(in: directory, fileSystem: fileSystem, onlyNewestFilePerRun: onlyNewestFilePerRun, into: &manifests)
         manifests.sort { $0.path < $1.path }
         let base = directory.standardizedFileURL.path(percentEncoded: false)
         func relative(_ url: URL) -> String {
@@ -204,27 +151,19 @@ public enum SpoolRecovery {
     /// it also holds a PCM file.
     private static func findManifests(
         in directory: URL,
-        relativePath: String,
         fileSystem: any SpoolFileSystem,
         onlyNewestFilePerRun: Bool,
-        index: inout RunsWithoutData,
         into result: inout [URL]
     ) throws {
         var manifests: [String] = []
         var holdsData = false
-        var holdsFolders = false
         for entry in try fileSystem.listDirectory(at: directory) {
             switch entry.kind {
             case .directory:
-                holdsFolders = true
-                let child = relativePath.isEmpty ? entry.name : relativePath + "/" + entry.name
-                if index.skip(child) { continue }
                 try findManifests(
                     in: directory.appending(path: entry.name, directoryHint: .isDirectory),
-                    relativePath: child,
                     fileSystem: fileSystem,
                     onlyNewestFilePerRun: onlyNewestFilePerRun,
-                    index: &index,
                     into: &result
                 )
             case .file where entry.name.hasSuffix(".jsonl"):
@@ -235,11 +174,7 @@ public enum SpoolRecovery {
                 break
             }
         }
-        guard !manifests.isEmpty else { return }
-        guard holdsData else {
-            if !holdsFolders { index.add(relativePath, folder: directory, fileSystem: fileSystem) }
-            return
-        }
+        guard holdsData, !manifests.isEmpty else { return }
         // Files before the newest one of a run were complete when the writer rotated.
         let kept = onlyNewestFilePerRun ? [manifests.max()!] : manifests
         result += kept.map { directory.appending(path: $0, directoryHint: .notDirectory) }

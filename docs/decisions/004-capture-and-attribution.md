@@ -255,13 +255,6 @@ nothing (`missingData`). The profile of a generated spool of the same shape:
 - `report.lostSamples`, the « samples were lost » of the `spool.recovered`
   warning, counts only what repairs cut: a `missingData` file's samples were
   unlinked by retention, not lost.
-- A run folder that holds manifests and no PCM, unchanged for 10 minutes, is
-  named in `<spool>/.runs-without-pcm` and not listed again: no writer adds a
-  file to the folder of a run that ended (a run's folder is its run id), and
-  the 10 minutes keep out a folder a helper still quitting could be opening.
-  The file is written atomically and only read by recovery; core's walkers
-  skip files at the spool's root. Missing, from another version, or naming a
-  folder gone since: a full walk, and it is written again.
 - A file still holding its PCM is checksummed until two boots have found it
   intact. The CRCs catch what a power cut lost after `fsync` (blocks the drive
   never wrote): a process crash cannot fail them, and once a boot after the
@@ -290,12 +283,14 @@ each cold start; median of three, load under 20):
 
 | old runs | before, cold | before, warm | after, cold | after, warm | helper CPU before → after |
 | -------: | -----------: | -----------: | ----------: | ----------: | ------------------------: |
-|        0 |        1.0 s |        0.5 s |      0.36 s |      0.37 s |             0.25 → 0.03 s |
-|    5,000 |       13.0 s |       10.2 s |      0.43 s |      0.40 s |             10.2 → 0.06 s |
-|   20,000 |       50.1 s |       49.4 s |      0.45 s |      0.40 s |             40.1 → 0.08 s |
+|        0 |        1.0 s |        0.5 s |      0.38 s |      0.33 s |             0.25 → 0.03 s |
+|    5,000 |       13.0 s |       10.2 s |      0.55 s |      0.46 s |             10.2 → 0.19 s |
+|   20,000 |       50.1 s |       49.4 s |      1.34 s |      0.84 s |             40.1 → 0.72 s |
 
-The first start after the update checks every live file and lists every
-folder once: 1.5, 1.3 and 2.1 s cold. The first start after a reboot checks
-the live files marked in the previous boot once more: at most the first
-start's cost at 0 old runs, 1.5 s here for 188 MB of PCM on this disk. At 20,000 old runs the folder walk alone, warm, was
-0.42 s for 20,182 folders: the index is what makes the start flat.
+The first start after the update checks every live file once: 1.6, 1.4 and
+2.1 s cold. The first start after a reboot checks the live files marked in
+the previous boot once more: at most the first start's cost at 0 old runs,
+1.6 s here for 188 MB of PCM on this disk. What is left at 20,000 old runs is
+the folder walk, 0.42 s warm for 20,182 folders. An index of the folders
+without PCM (0.45 s at 20,000) was tried and left out: the next change to
+retention erases those folders, and the index would have outlived them.
