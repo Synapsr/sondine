@@ -96,7 +96,9 @@ const MANIFEST = /^(\d{4,})\.jsonl$/;
 // so no other record can contain this text.
 const ENVELOPE_TYPE = '"type":"envelope"';
 
-// The spool keeps 24 h (architecture §3): older runs have no manifests to read.
+// The spool keeps 24 h (architecture §3): a closed run older than that is read
+// from the database only. Retention erases its folder once its audio is gone
+// and its chunks and gaps cover it (ADR 016, « Spent runs »).
 const SPOOL_RETENTION_MS = 24 * 60 * 60 * 1_000;
 
 const sourceKinds: Record<string, TrackSourceKind> = {
@@ -164,7 +166,7 @@ export function reconcileSpool(db: Database, input: ReconcileInput): ReconcileRe
 
   // Runs closed within the spool's retention whose samples chunks and gaps do
   // not all cover (closed while their spool could not write, events lost, or
-  // closed before core accounted for them). Older runs have no manifests left.
+  // closed before core accounted for them). Older runs are not read here.
   // A derived run (ADR 055) holds only the call's chunks: never a capture's.
   const recent = db
     .statement(
@@ -284,6 +286,14 @@ export function accountForClosedRun(
     if (gap.status === "inserted") counts.gaps += 1;
   }
   return { ...counts, problems };
+}
+
+/**
+ * Every sample of [0, sampleEnd) has a chunk or a gap: `accountForClosedRun`
+ * would return before reading a manifest of the run.
+ */
+export function runCovered(db: Database, trackRunId: number, sampleEnd: number): boolean {
+  return uncovered(db, trackRunId, sampleEnd).length === 0;
 }
 
 /** Spans of [0, sampleEnd) that no chunk or gap of the run covers, in order. */

@@ -144,6 +144,10 @@ final class FaultInjectingFileSystem: SpoolFileSystem {
     private(set) var openedPaths: [String] = []
     /// Bytes read, by path.
     private(set) var readBytes: [String: Int] = [:]
+    /// Called before each listing; an error fails it.
+    var listFault: ((URL) -> SpoolIOError?)?
+    /// Called before each `openFile`, to change the disk under the caller.
+    var beforeOpen: ((URL) -> Void)?
 
     func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
 
@@ -156,6 +160,7 @@ final class FaultInjectingFileSystem: SpoolFileSystem {
     }
 
     func openFile(at url: URL) throws -> SpoolFileHandle {
+        beforeOpen?(url)
         let handle = try base.openFile(at: url)
         openDescriptors.insert(handle.descriptor)
         openedPaths.append(handle.path)
@@ -200,7 +205,10 @@ final class FaultInjectingFileSystem: SpoolFileSystem {
     func contentsOfDirectory(at url: URL) throws -> [URL] { try base.contentsOfDirectory(at: url) }
     func fileExists(at url: URL) -> Bool { base.fileExists(at: url) }
     func isDirectory(at url: URL) -> Bool { base.isDirectory(at: url) }
-    func listDirectory(at url: URL) throws -> [SpoolDirectoryEntry] { try base.listDirectory(at: url) }
+    func listDirectory(at url: URL) throws -> [SpoolDirectoryEntry] {
+        if let error = listFault?(url) { throw error }
+        return try base.listDirectory(at: url)
+    }
     func stamp(at url: URL) -> SpoolFileStamp? { base.stamp(at: url) }
     func verificationMark(at url: URL) -> Data? { base.verificationMark(at: url) }
     func setVerificationMark(_ mark: Data, at url: URL) { base.setVerificationMark(mark, at: url) }

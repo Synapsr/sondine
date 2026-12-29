@@ -10,9 +10,10 @@ import {
 } from "@sondine/protocol";
 
 /**
- * The shape of a spool after months of use, as the helper finds it at start: most runs keep
- * only their manifests (retention unlinked their PCM, « The manifest stays »), a few still
- * hold PCM. Everything is generated: the PCM is seeded noise, nobody's audio.
+ * The shape of a spool after months of use, as the helper found it at start before retention
+ * erased the folders of spent runs (ADR 016, amended 2026-12-29): most runs keep only their
+ * manifests (retention unlinked their PCM), a few still hold PCM. Everything is generated:
+ * the PCM is seeded noise, nobody's audio.
  */
 export interface SpoolShape {
   /** Runs whose every PCM file is gone. */

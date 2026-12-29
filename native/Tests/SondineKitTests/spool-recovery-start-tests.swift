@@ -68,7 +68,7 @@ import Testing
         let fixture = try SpoolFixture()
         var old: [URL] = []
         for index in 0..<40 {
-            // Retention unlinked the PCM; the manifests stay, one or two per run.
+            // Retention unlinked the PCM; the manifests wait a day, one or two per run.
             let directory = try run(fixture, "input-Mic/old-\(index)", commits: 3, rotationCommits: index.isMultiple(of: 3) ? 2 : nil)
             for entry in try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)) where entry.hasSuffix(".pcm") {
                 try FileManager.default.removeItem(at: directory.appending(path: entry))
@@ -113,6 +113,74 @@ import Testing
             }
         }
         #expect(after == before)
+    }
+
+    /// Retention erases spent runs while the helper starts (ADR 016): what is gone has nothing
+    /// to repair, and the rest is recovered.
+    @Test func aFolderErasedDuringTheWalkIsSkipped() throws {
+        let fixture = try SpoolFixture()
+        let spent = try run(fixture, "input-Mic/spent", commits: 2)
+        try FileManager.default.removeItem(at: spent.appending(path: "0000.pcm"))
+        let live = try run(fixture, "input-Mic/live", commits: 2)
+        try append(Data(repeating: 0x5A, count: 1_000), to: live.appending(path: "0000.pcm"))
+        let fileSystem = FaultInjectingFileSystem()
+        fileSystem.listFault = { url in
+            // Listed by its track folder, erased before its own listing.
+            if url.lastPathComponent == "spent" { try? FileManager.default.removeItem(at: url) }
+            return nil
+        }
+        let report = try SpoolRecovery.recover(directory: fixture.directory.url, fileSystem: fileSystem, onlyNewestFilePerRun: true)
+        #expect(!FileManager.default.fileExists(atPath: spent.path(percentEncoded: false)))
+        #expect(report.files.map(\.manifest) == ["input-Mic/live/0000.jsonl"])
+        #expect(report.files.map(\.status) == [.repaired])
+    }
+
+    @Test func aManifestErasedBeforeItIsOpenedIsSkipped() throws {
+        let fixture = try SpoolFixture()
+        let gone = try run(fixture, "input-Mic/gone", commits: 2)
+        let live = try run(fixture, "input-Mic/live", commits: 2)
+        let fileSystem = FaultInjectingFileSystem()
+        fileSystem.beforeOpen = { url in
+            if url.deletingLastPathComponent().lastPathComponent == "gone" { try? FileManager.default.removeItem(at: gone) }
+        }
+        let report = try SpoolRecovery.recover(directory: fixture.directory.url, fileSystem: fileSystem, onlyNewestFilePerRun: true)
+        #expect(report.files.map(\.manifest) == ["input-Mic/live/0000.jsonl"])
+        #expect(paths(under: live, in: fileSystem.openedPaths).count == 2)
+        #expect(fileSystem.openDescriptors.isEmpty)
+    }
+
+    @Test func aPCMErasedBeforeItIsOpenedIsMissingData() throws {
+        let fixture = try SpoolFixture()
+        let directory = try run(fixture, "input-Mic/run", commits: 2)
+        let fileSystem = FaultInjectingFileSystem()
+        fileSystem.beforeOpen = { url in
+            if url.pathExtension == "jsonl" { try? FileManager.default.removeItem(at: directory.appending(path: "0000.pcm")) }
+        }
+        let report = try SpoolRecovery.recover(
+            directory: fixture.directory.url, fileSystem: fileSystem, onlyNewestFilePerRun: true, bootSession: nil
+        )
+        #expect(report.files.map(\.status) == [.missingData])
+        #expect(report.lostSamples == 0)
+    }
+
+    @Test func anyOtherListingErrorStillStopsRecovery() throws {
+        let fixture = try SpoolFixture()
+        try run(fixture, "input-Mic/run", commits: 2)
+        let fileSystem = FaultInjectingFileSystem()
+        fileSystem.listFault = { url in
+            url.lastPathComponent == "run" ? .failed(operation: "list", path: url.path(percentEncoded: false), errno: EACCES) : nil
+        }
+        #expect(throws: SpoolIOError.self) {
+            _ = try SpoolRecovery.recover(directory: fixture.directory.url, fileSystem: fileSystem, onlyNewestFilePerRun: true)
+        }
+        // A spool root that is gone is an error too: recovery's caller created it.
+        let missing = FaultInjectingFileSystem()
+        missing.listFault = { url in
+            url == fixture.directory.url ? .failed(operation: "list", path: url.path(percentEncoded: false), errno: ENOENT) : nil
+        }
+        #expect(throws: SpoolIOError.self) {
+            _ = try SpoolRecovery.recover(directory: fixture.directory.url, fileSystem: missing, onlyNewestFilePerRun: true)
+        }
     }
 
     @Test func aCrashBetweenThePCMAndItsFirstCommitIsStillCut() throws {

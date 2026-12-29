@@ -157,7 +157,7 @@ describe("spool retention", () => {
     expectSelection(run, [inside, crossing]);
     expect([fileState(first.id), fileState(second.id)]).toEqual(["expired", "expired"]);
     expect(existsSync(first.pcm) || existsSync(second.pcm)).toBe(false);
-    // Manifests stay: envelopes and gaps.
+    // Manifests stay until the run is spent (spent-runs.test.ts).
     expect(existsSync(first.manifest) && existsSync(second.manifest)).toBe(true);
     expect(archiveFiles()).toHaveLength(2);
 

@@ -106,7 +106,8 @@ struct SpoolVerificationMark: Codable, Equatable {
 /// What it costs does not grow with the spool's history (ADR 004, « Recovery at start »):
 /// - A run folder that holds no PCM file has nothing to repair (a header names a sibling PCM
 ///   file, and without one recovery changes nothing), so its manifests are not opened. Retention
-///   unlinks the PCM of old runs and keeps their manifests: most folders are such runs.
+///   unlinks the PCM of old runs, then erases the folder a day after the run ended (ADR 016):
+///   such folders are the runs of the last day, and those retention is still waiting on.
 /// - A file found intact is marked (`SpoolVerificationMark`) with both files' stamps and the
 ///   boot session. While the stamps match, the mark stands for the check in the boot that wrote
 ///   it; once a later boot checked the file again, unchanged, it is settled and never read again.
@@ -123,7 +124,9 @@ public enum SpoolRecovery {
         bootSession: String? = currentBootSession()
     ) throws -> SpoolRecoveryReport {
         var manifests: [URL] = []
-        try findManifests(in: directory, fileSystem: fileSystem, onlyNewestFilePerRun: onlyNewestFilePerRun, into: &manifests)
+        try findManifests(
+            in: directory, mayVanish: false, fileSystem: fileSystem, onlyNewestFilePerRun: onlyNewestFilePerRun, into: &manifests
+        )
         manifests.sort { $0.path < $1.path }
         let base = directory.standardizedFileURL.path(percentEncoded: false)
         func relative(_ url: URL) -> String {
@@ -132,7 +135,7 @@ public enum SpoolRecovery {
             return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
         }
         return SpoolRecoveryReport(
-            files: try manifests.map {
+            files: try manifests.compactMap {
                 try recoverFile(manifest: $0, relative: relative, fileSystem: fileSystem, syncMode: syncMode, bootSession: bootSession)
             }
         )
@@ -148,20 +151,30 @@ public enum SpoolRecovery {
     }
 
     /// One listing per folder, each entry typed by it. A folder's manifests are kept only when
-    /// it also holds a PCM file.
+    /// it also holds a PCM file. Retention erases the folders of spent runs while the helper
+    /// runs (ADR 016): a folder gone between its parent's listing and its own has nothing to
+    /// repair. Any other error stops recovery.
     private static func findManifests(
         in directory: URL,
+        mayVanish: Bool,
         fileSystem: any SpoolFileSystem,
         onlyNewestFilePerRun: Bool,
         into result: inout [URL]
     ) throws {
         var manifests: [String] = []
         var holdsData = false
-        for entry in try fileSystem.listDirectory(at: directory) {
+        let entries: [SpoolDirectoryEntry]
+        do {
+            entries = try fileSystem.listDirectory(at: directory)
+        } catch let error as SpoolIOError where mayVanish && error.isMissing {
+            return
+        }
+        for entry in entries {
             switch entry.kind {
             case .directory:
                 try findManifests(
                     in: directory.appending(path: entry.name, directoryHint: .isDirectory),
+                    mayVanish: true,
                     fileSystem: fileSystem,
                     onlyNewestFilePerRun: onlyNewestFilePerRun,
                     into: &result
@@ -191,7 +204,7 @@ public enum SpoolRecovery {
         fileSystem: any SpoolFileSystem,
         syncMode: SpoolSyncMode,
         bootSession: String?
-    ) throws -> SpoolFileRecovery {
+    ) throws -> SpoolFileRecovery? {
         var report = SpoolFileRecovery(manifest: relative(url), status: .intact)
         // The writer names a file's PCM after its manifest; the mark says which header it read.
         let markedData = url.deletingPathExtension().appendingPathExtension("pcm")
@@ -205,7 +218,13 @@ public enum SpoolRecovery {
             report.keptEndSample = previous.keptEndSample
             return report
         }
-        let manifest = try fileSystem.openFile(at: url)
+        let manifest: SpoolFileHandle
+        do {
+            manifest = try fileSystem.openFile(at: url)
+        } catch let error as SpoolIOError where error.isMissing {
+            // Erased since the walk listed it: nothing left to repair.
+            return nil
+        }
         defer { fileSystem.close(manifest) }
         let manifestSize = try fileSystem.size(of: manifest)
         let bytes = try fileSystem.read(manifest, at: 0, count: Int(manifestSize))
@@ -241,7 +260,7 @@ public enum SpoolRecovery {
         let commits = lines.compactMap { line -> ManifestCommit? in
             if case .commit(let commit) = line.record { commit } else { nil }
         }
-        guard fileSystem.fileExists(at: dataURL) else {
+        func missingData() -> SpoolFileRecovery {
             if !commits.isEmpty {
                 report.status = .missingData
                 report.problem = "PCM file \(header.file) is missing"
@@ -249,7 +268,13 @@ public enum SpoolRecovery {
             }
             return report
         }
-        let data = try fileSystem.openFile(at: dataURL)
+        guard fileSystem.fileExists(at: dataURL) else { return missingData() }
+        let data: SpoolFileHandle
+        do {
+            data = try fileSystem.openFile(at: dataURL)
+        } catch let error as SpoolIOError where error.isMissing {
+            return missingData()
+        }
         defer { fileSystem.close(data) }
         let dataSize = try fileSystem.size(of: data)
 

@@ -42,7 +42,8 @@ import { absolute, archiveRelPathOf, spoolRelPathOf, type RetentionLayout } from
 //   4. expire the other chunks and the file (synchronous=FULL), unlink the PCM.
 // A crash between any two steps leaves either an orphan archive (deleted at
 // startup), archived chunks whose spool bytes still exist, or an expired file
-// whose PCM is still there (unlinked at startup). The manifest stays.
+// whose PCM is still there (unlinked at startup). The manifest stays until the
+// run is spent (`eraseSpentRuns`).
 
 /** Protocol steps, for crash tests. */
 export type ArchiveStep = "read" | DurableWriteStep | "committed" | "expired" | "unlinked";

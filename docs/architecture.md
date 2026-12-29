@@ -280,6 +280,10 @@ while a zone at « Rien » applies, from the zones in its `config`:
   the user keeps (`kept_audio`, « Garder les 2 dernières minutes »), and the
   energy-gated but VAD-rejected audio of the last 7 days (compressed) remain;
   speech regions keep their audio 30 days, archived losslessly (ADR 015).
+  A run's manifests go with its folder a day after it ended, once all its
+  audio is expired and the reconciliation vouches for it (ADR 016, « Spent
+  runs »): the spool holds the folders of the last day and of the runs
+  retention still waits on.
 - The helper writes 10 ms log-energy envelopes for every track (100 floats/s)
   into the manifest, regardless of VAD, for echo analysis.
 - A call's microphone, once the call ended (ADR 055): when the Mac did not
