@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDatabase, type OpenedDatabase } from "@sondine/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -206,6 +206,39 @@ describe("erasing spent runs", () => {
     ).toThrow("crash");
     expect(readdirSync(second.dir)).toEqual([]);
     expect(erase()).toMatchObject({ erased: 1, manifests: 0 });
+  });
+
+  it("counts a folder the disk refuses and goes on with the next ones", () => {
+    const refused = spentRun();
+    const next = spentRun();
+    chmodSync(refused.dir, 0o555);
+    try {
+      expect(erase()).toMatchObject({
+        folders: 2,
+        erased: 1,
+        failed: 1,
+        firstError: "EACCES",
+        stopped: false,
+      });
+      expect(existsSync(next.dir)).toBe(false);
+      expect(readdirSync(refused.dir).toSorted()).toEqual(["0000.jsonl", "0001.jsonl"]);
+    } finally {
+      chmodSync(refused.dir, 0o755);
+    }
+    expect(erase()).toMatchObject({ erased: 1, failed: 0, firstError: null });
+  });
+
+  it("counts a track folder it cannot list, and erases the others", () => {
+    const run = spentRun();
+    const other = join(data.dir, layout().spoolDir, "input-Other");
+    mkdirSync(other);
+    chmodSync(other, 0o000);
+    try {
+      expect(erase()).toMatchObject({ erased: 1, failed: 1, firstError: "EACCES" });
+      expect(existsSync(run.dir)).toBe(false);
+    } finally {
+      chmodSync(other, 0o755);
+    }
   });
 
   it("hands the loop back between slices, and stops when reconciliation stops vouching", () => {

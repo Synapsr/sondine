@@ -23,9 +23,12 @@ import { eraseSpentRuns } from "./spent-runs";
 // Spool retention in core (ADR 016): after the first reconciliation of the
 // spool, recover what a crash interrupted, then run a pass now and every
 // 10 min. Passes, recovery and scrubs never overlap; a pass yields between
-// files so helper events keep flowing. Each pass ends by erasing the folders
-// of runs whose audio is all gone (`eraseSpentRuns`), a slice at a time.
-// Capture itself never waits on this.
+// files so helper events keep flowing. After each pass, outside its lock,
+// the folders of runs whose audio is all gone go (`eraseSpentRuns`), a slice
+// at a time: nothing the lock guards touches them (a scrub opens only PCM
+// files, never creates one, and skips one that is gone; expiry, imports and
+// backups only touch the archive), so a deletion, an import or a backup never
+// waits on it. Capture itself never waits on this.
 
 const PASS_INTERVAL = "10 minutes";
 
@@ -146,24 +149,6 @@ export const retentionLayer = Layer.effect(
       }
       const report = step.value;
       archivedBytes += report.archivedBytes;
-      const erasing = eraseSpentRuns(db, layout, { nowMs: Date.now(), reconciliation });
-      let erased = erasing.next();
-      while (erased.done !== true) {
-        yield* Effect.yieldNow;
-        erased = erasing.next();
-      }
-      if (erased.value.erased > 0 || erased.value.stopped) {
-        log.info("retention.runs-erased", {
-          folders: erased.value.folders,
-          erased: erased.value.erased,
-          manifests: erased.value.manifests,
-          stopped: erased.value.stopped,
-          longestStepMs: erased.value.longestStepMs,
-          held: Object.entries(erased.value.held)
-            .map(([reason, count]) => `${reason}:${count}`)
-            .join(","),
-        });
-      }
       if (deferred.length > 0) {
         // A file retention evicted took its bytes along: those leave the list.
         const onDisk = new Set(unscrubbedChunks(db).map((chunk) => chunk.chunkId));
@@ -208,6 +193,34 @@ export const retentionLayer = Layer.effect(
       return report;
     }).pipe(lock.withPermits(1), Effect.withSpan("retention.pass"));
 
+    // One erase at a time, apart from the lock: it only removes folders whose
+    // every file is expired, which nothing under the lock opens.
+    const eraseLock = yield* Semaphore.make(1);
+    const eraseSpent = Effect.gen(function* () {
+      const steps = eraseSpentRuns(db, layout, { nowMs: Date.now(), reconciliation });
+      let step = steps.next();
+      while (step.done !== true) {
+        yield* Effect.yieldNow;
+        step = steps.next();
+      }
+      const report = step.value;
+      if (report.erased > 0 || report.stopped || report.failed > 0) {
+        (report.failed > 0 ? log.warn : log.info)("retention.runs-erased", {
+          folders: report.folders,
+          erased: report.erased,
+          manifests: report.manifests,
+          stopped: report.stopped,
+          failed: report.failed,
+          firstError: report.firstError ?? "",
+          longestStepMs: report.longestStepMs,
+          held: Object.entries(report.held)
+            .map(([reason, count]) => `${reason}:${count}`)
+            .join(","),
+        });
+      }
+    }).pipe(eraseLock.withPermits(1), Effect.withSpan("retention.erase-spent"));
+    const passThenErase = pass.pipe(Effect.tap(() => eraseSpent));
+
     const scrub = (chunks: readonly ScrubbableChunk[]) =>
       Effect.sync(() => {
         const report = scrubChunks(db, layout, chunks);
@@ -233,7 +246,7 @@ export const retentionLayer = Layer.effect(
 
     yield* importer.reconciledOnce.pipe(
       Effect.andThen(
-        pass.pipe(
+        passThenErase.pipe(
           Effect.asVoid,
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : failed(cause),
@@ -295,6 +308,6 @@ export const retentionLayer = Layer.effect(
       Effect.withSpan("retention.expire-audio"),
     );
 
-    return Retention.of({ runPass: pass, scrub, exclusive, hold, expireAudio });
+    return Retention.of({ runPass: passThenErase, scrub, exclusive, hold, expireAudio });
   }),
 );

@@ -71,9 +71,10 @@ identity, and publish and worker gaps; this version answers them.
   without PCM (ADR 004), core reads the manifests of a closed run only within
   the spool's 24 h, and the database holds their commits, gaps and regions.
   Every startup walk (the helper's recovery, core's reconciliation and
-  retention's own recovery) still listed every folder. Each retention pass
-  now ends by erasing the whole folder of a run, its manifests and then the
-  folder, when all of these hold:
+  retention's own recovery) still listed every folder. After each retention
+  pass (once deleted audio is zeroed and the status is updated), retention
+  now erases the whole folder of a run, its manifests and then the folder,
+  when all of these hold:
   1. the database knows the run and it is `closed`;
   2. it ended (`ended_wall_ms`) more than 24 h ago;
   3. it has at least one spool file, every one `expired`, and the folder holds
@@ -92,6 +93,13 @@ identity, and publish and worker gaps; this version answers them.
   answers, so it never walks a folder being erased; it takes a folder or file
   gone during its walk for one with nothing to repair). A crash halfway
   leaves a folder with fewer manifests, or empty: the next pass finishes it.
+  A folder or a track listing the disk refuses (EACCES, EPERM, EIO…) is
+  counted, with the first error's code, and the walk goes on; a database
+  error stops it. The erase runs outside the lock passes, scrubs, imports,
+  expiry and backups share, so a deletion never waits on it: nothing under
+  that lock opens their manifests (a scrub opens only PCM files, never
+  creates one, and skips one that is gone; expiry, imports and backups touch
+  the archive).
   No database row goes: a run keeps its chunks, gaps and regions.
 
   What is lost: the 10 ms level envelopes, which nothing reads after the

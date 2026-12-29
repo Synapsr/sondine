@@ -50,6 +50,9 @@ export interface SpentRunsReport {
   readonly manifests: number;
   /** The walk stopped because reconciliation no longer vouched for the spool. */
   readonly stopped: boolean;
+  /** Folders (or track listings) the disk refused, and the first error's code: the walk went on. */
+  readonly failed: number;
+  readonly firstError: string | null;
   readonly held: Readonly<Partial<Record<SpentRunHold, number>>>;
   /** The longest step between two yields. */
   readonly longestStepMs: number;
@@ -62,6 +65,12 @@ interface RunRow {
   readonly sampleEnd: number | null;
   readonly files: number;
   readonly unexpired: number;
+}
+
+/** A refusal of the disk (EACCES, EPERM, EIO…): it has an errno code. Anything else propagates. */
+function diskErrorCode(error: unknown): string | null {
+  if (!(error instanceof Error) || !("code" in error) || !("errno" in error)) return null;
+  return typeof error.code === "string" ? error.code : null;
 }
 
 function listing(path: string): Dirent[] {
@@ -117,7 +126,23 @@ export function* eraseSpentRuns(
 ): Generator<void, SpentRunsReport, void> {
   const sliceMs = input.sliceMs ?? 10;
   const held: Partial<Record<SpentRunHold, number>> = {};
-  const counts = { folders: 0, erased: 0, manifests: 0 };
+  const counts = { folders: 0, erased: 0, manifests: 0, failed: 0 };
+  let firstError: string | null = null;
+  /** Counts a refusal of the disk and goes on; rethrows anything else. */
+  const refused = (error: unknown) => {
+    const code = diskErrorCode(error);
+    if (code === null) throw error;
+    counts.failed += 1;
+    firstError ??= code;
+  };
+  const listed = (path: string): Dirent[] => {
+    try {
+      return listing(path);
+    } catch (error) {
+      refused(error);
+      return [];
+    }
+  };
   let stopped = false;
   let longestStepMs = 0;
   let stepStart = performance.now();
@@ -126,10 +151,10 @@ export function* eraseSpentRuns(
   };
 
   const spoolRoot = join(layout.dataDir, layout.spoolDir);
-  walk: for (const track of listing(spoolRoot)) {
+  walk: for (const track of listed(spoolRoot)) {
     if (!track.isDirectory() || track.name.startsWith(".")) continue;
     const trackPath = join(spoolRoot, track.name);
-    for (const run of listing(trackPath)) {
+    for (const run of listed(trackPath)) {
       if (!run.isDirectory() || !RUN_ID.test(run.name)) continue;
       const elapsed = performance.now() - stepStart;
       if (elapsed >= sliceMs) {
@@ -149,34 +174,55 @@ export function* eraseSpentRuns(
         hold(reason);
         continue;
       }
-      const runPath = join(trackPath, run.name);
-      const entries = listing(runPath);
-      if (entries.some((entry) => !entry.isFile() || !MANIFEST.test(entry.name))) {
-        hold("other_entry");
-        continue;
-      }
-      for (const entry of entries) {
-        const path = join(runPath, entry.name);
-        input.beforeRemove?.(path);
-        try {
-          unlinkSync(path);
-          counts.manifests += 1;
-        } catch (error) {
-          if (!isMissing(error)) throw error;
-        }
-      }
-      input.beforeRemove?.(runPath);
       try {
-        rmdirSync(runPath);
-        counts.erased += 1;
+        const outcome = removeRun(join(trackPath, run.name), input);
+        if (outcome === "other_entry") hold("other_entry");
+        else {
+          counts.manifests += outcome.manifests;
+          if (outcome.removed) counts.erased += 1;
+        }
       } catch (error) {
-        // Something came in meanwhile: it stays, and the next pass looks again.
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOTEMPTY" || code === "EEXIST") hold("other_entry");
-        else if (!isMissing(error)) throw error;
+        refused(error);
       }
     }
   }
   longestStepMs = Math.max(longestStepMs, performance.now() - stepStart);
-  return { ...counts, stopped, held, longestStepMs: Math.round(longestStepMs * 10) / 10 };
+  return {
+    ...counts,
+    firstError,
+    stopped,
+    held,
+    longestStepMs: Math.round(longestStepMs * 10) / 10,
+  };
+}
+
+/** Removes a spent run's manifests, then its folder; a folder that holds anything else stays. */
+function removeRun(
+  runPath: string,
+  input: SpentRunsInput,
+): "other_entry" | { readonly manifests: number; readonly removed: boolean } {
+  const entries = listing(runPath);
+  if (entries.some((entry) => !entry.isFile() || !MANIFEST.test(entry.name))) return "other_entry";
+  let manifests = 0;
+  for (const entry of entries) {
+    const path = join(runPath, entry.name);
+    input.beforeRemove?.(path);
+    try {
+      unlinkSync(path);
+      manifests += 1;
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+  }
+  input.beforeRemove?.(runPath);
+  try {
+    rmdirSync(runPath);
+    return { manifests, removed: true };
+  } catch (error) {
+    // Something came in meanwhile: it stays, and the next pass looks again.
+    const code = diskErrorCode(error);
+    if (code === "ENOTEMPTY" || code === "EEXIST") return "other_entry";
+    if (isMissing(error)) return { manifests, removed: false };
+    throw error;
+  }
 }
