@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.30.1 — <date>
+## 0.30.1 — 2026-12-31
 
 Three fixes: the microphone keeps up after a wake, a transcription no longer fails while the Mac sleeps, and a comma or a period is followed by its space.
 
