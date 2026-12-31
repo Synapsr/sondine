@@ -251,7 +251,9 @@ while a zone at « Rien » applies, from the zones in its `config`:
   The `commit` event carries the gaps recorded since the previous commit.
 - Recovery first appends and syncs a gap record for the uncommitted tail,
   then truncates the file to its last committed offset, so a crash during
-  recovery is finished by the next run. Process crash loses at most 2 s;
+  recovery is finished by the next run. It reads only run folders that still
+  hold PCM, and a file once per boot until a later boot found it unchanged
+  (ADR 004, « Recovery at start »). Process crash loses at most 2 s;
   power loss at most 2 s plus filesystem behaviour. Disk-full stops writing,
   records a gap per retry (every 10 s), and raises one error the tray shows
   until a block is stored again (`spool.resumed`).

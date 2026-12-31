@@ -140,6 +140,10 @@ final class FaultInjectingFileSystem: SpoolFileSystem {
     private(set) var failedWrites = 0
     /// Descriptors opened through this file system and not closed yet.
     private(set) var openDescriptors: Set<Int32> = []
+    /// Every path opened, in order (`openFile` and `createFile`).
+    private(set) var openedPaths: [String] = []
+    /// Bytes read, by path.
+    private(set) var readBytes: [String: Int] = [:]
 
     func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
 
@@ -147,12 +151,14 @@ final class FaultInjectingFileSystem: SpoolFileSystem {
         if let error = createFault?(url) { throw error }
         let handle = try base.createFile(at: url)
         openDescriptors.insert(handle.descriptor)
+        openedPaths.append(handle.path)
         return handle
     }
 
     func openFile(at url: URL) throws -> SpoolFileHandle {
         let handle = try base.openFile(at: url)
         openDescriptors.insert(handle.descriptor)
+        openedPaths.append(handle.path)
         return handle
     }
 
@@ -177,7 +183,9 @@ final class FaultInjectingFileSystem: SpoolFileSystem {
 
     func size(of handle: SpoolFileHandle) throws -> Int64 { try base.size(of: handle) }
     func read(_ handle: SpoolFileHandle, at offset: Int64, count: Int) throws -> [UInt8] {
-        try base.read(handle, at: offset, count: count)
+        let bytes = try base.read(handle, at: offset, count: count)
+        readBytes[handle.path, default: 0] += bytes.count
+        return bytes
     }
 
     func close(_ handle: SpoolFileHandle) {
@@ -192,6 +200,10 @@ final class FaultInjectingFileSystem: SpoolFileSystem {
     func contentsOfDirectory(at url: URL) throws -> [URL] { try base.contentsOfDirectory(at: url) }
     func fileExists(at url: URL) -> Bool { base.fileExists(at: url) }
     func isDirectory(at url: URL) -> Bool { base.isDirectory(at: url) }
+    func listDirectory(at url: URL) throws -> [SpoolDirectoryEntry] { try base.listDirectory(at: url) }
+    func stamp(at url: URL) -> SpoolFileStamp? { base.stamp(at: url) }
+    func verificationMark(at url: URL) -> Data? { base.verificationMark(at: url) }
+    func setVerificationMark(_ mark: Data, at url: URL) { base.setVerificationMark(mark, at: url) }
 }
 
 /// Counts malloc-family calls made by the current thread while `body` runs, through libmalloc's
