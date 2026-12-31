@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.30.1 — 2026-12-31
+
+Three fixes: the microphone keeps up after a wake, a transcription no longer fails while the Mac sleeps, and a comma or a period is followed by its space.
+
+### Fixed
+
+#### The microphone keeps up after a wake
+
+Right after the Mac woke up, or while it was very busy, a slow disk could make the microphone's sound come out with short pieces missing for a minute or two. Sondine now writes the sound it is behind on in larger batches, so it catches up instead of losing more.
+
+#### A transcription no longer fails while your Mac sleeps
+
+A recording being transcribed as the Mac went to sleep could fail on its next wake, or keep its text without capitals and punctuation, as if the night had been spent on it. The time the Mac sleeps no longer counts against the work it was doing.
+
+#### A space after a comma or a period
+
+With the efficient engine, a transcript sometimes ran two words together after a comma or a period, as in « jeudi,on ». The space is now there, whether the transcription is made on this Mac, on the Sondine Cloud or on your own server. Numbers such as « 3,5 » and addresses such as « sondine.app » stay as they are, and conversations already transcribed are not rewritten.
+
 ## 0.30.0 — 2026-12-28
 
 Nothing gets lost: a dictation is no longer dropped when the Mac is busy, and your Vocabulary's names come out right more often.
