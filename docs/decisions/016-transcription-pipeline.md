@@ -1,6 +1,7 @@
 # 016 — Transcription pipeline (M1)
 
-Status: Proposed — 2026-11-05; amended 2026-11-06 (M1 step 2: calls, traces)
+Status: Proposed — 2026-11-05; amended 2026-11-06 (M1 step 2: calls, traces);
+the folders of spent runs erased, amended 2026-12-29
 
 ## Context
 
@@ -54,7 +55,8 @@ identity, and publish and worker gaps; this version answers them.
   CRC; write `NNNN.pcm.tmp`, `fsync`, rename, `fsync` the directory; then
   commit the chunk updates with `synchronous=FULL` for that transaction; then
   set the other chunks `expired` and the file `expired`, and unlink the PCM.
-  The `.jsonl` manifest stays (envelopes and gaps). At startup: an archive
+  The `.jsonl` manifest stays (envelopes and gaps) until its run is spent
+  (below). At startup: an archive
   file no row points to is deleted; a row that points to a missing or
   corrupt archive is re-archived if its spool bytes still exist, otherwise
   marked `expired` and reported. Reads check every chunk's CRC.
@@ -62,6 +64,60 @@ identity, and publish and worker gaps; this version answers them.
   `deleted`; for archived ones the scrubber overwrites their archive bytes
   with zeros and syncs. A chunk shared with a neighbouring episode goes with
   the deleted one (at most 2 s).
+- **Spent runs (amended 2026-12-29).** Until then a run's manifests stayed for
+  ever. On the maintainer's Mac they were 23,231 manifests (2,642 MB) in
+  18,734 runs with no audio left, against 193 manifests (29 MB) in the 143
+  runs that still held PCM. Nothing read them: recovery skips a folder
+  without PCM (ADR 004), core reads the manifests of a closed run only within
+  the spool's 24 h, and the database holds their commits, gaps and regions.
+  Every startup walk (the helper's recovery, core's reconciliation and
+  retention's own recovery) still listed every folder. After each retention
+  pass (once deleted audio is zeroed and the status is updated), retention
+  now erases the whole folder of a run, its manifests and then the folder,
+  when all of these hold:
+  1. the database knows the run and it is `closed`;
+  2. it ended (`ended_wall_ms`) more than 24 h ago;
+  3. it has at least one spool file, every one `expired`, and the folder holds
+     nothing but `NNNN.jsonl` manifests (no PCM, no other file or folder);
+  4. the last reconciliation vouches for the spool (`reconciled`) and does not
+     name the run among its problems;
+  5. the connected helper does not report it live.
+
+  A sixth holds it too: its chunks and gaps cover `[0, sample_end)`. A run
+  with a hole is the one `accountForClosedRun` would read from its manifests,
+  which a clock set back can bring within its day again. The walk starts from
+  the disk, so a run the database keeps costs nothing once its folder is
+  gone; a folder the database does not know stays, and so do the track
+  folders. It hands the loop back after a folder once 10 ms passed, and stops as soon as the
+  reconciliation no longer vouches (a helper that restarts recovers before it
+  answers, so it never walks a folder being erased; it takes a folder or file
+  gone during its walk for one with nothing to repair). A crash halfway
+  leaves a folder with fewer manifests, or empty: the next pass finishes it.
+  A folder or a track listing the disk refuses (EACCES, EPERM, EIO…) is
+  counted, with the first error's code, and the walk goes on; a database
+  error stops it. The erase runs outside the lock passes, scrubs, imports,
+  expiry and backups share, so a deletion never waits on it: nothing under
+  that lock opens their manifests (a scrub opens only PCM files, never
+  creates one, and skips one that is gone; expiry, imports and backups touch
+  the archive).
+  No database row goes: a run keeps its chunks, gaps and regions.
+
+  What is lost: the 10 ms level envelopes, which nothing reads after the
+  run's day, and the manifests' copy of the gaps, already in the database.
+
+  Measured on a generated spool (20,000 spent runs with 25,000 manifests,
+  1.9 GB, and 100 runs of the last day with their PCM, the database written
+  by the importer's functions; an APFS disk image on an external SSD,
+  attached again for a cold cache; release `sondine-audio`, fake hardware;
+  load under 6): the first pass erased the 20,000 folders in 5.7 s, in 418
+  slices, the longest 86 ms; the runs of the last day and 6 folders the
+  database did not know stayed, and a second pass erased nothing. A
+  reconciliation afterwards found no problem and added no gap. The
+  microphone started 1.33 to 1.40 s cold (0.95 to 1.02 s warm, 0.7 s of
+  helper CPU) before, 0.42 to 0.44 s cold (0.40 to 0.41 s warm, 0.04 s)
+  after. A run's folder goes at the first pass more than a day after it
+  ended: within 24 h 10 min.
+
 - Lossless compression, the 30-day / 20 GiB archive expiry (ADR 015), and the
   7 days of gated audio come later in M1. Raw PCM costs about 0.6 GB a day
   of speech until then.

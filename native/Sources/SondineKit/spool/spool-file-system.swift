@@ -17,6 +17,11 @@ public enum SpoolIOError: Error, Equatable, CustomStringConvertible {
         if case .noSpace = self { true } else { false }
     }
 
+    /// ENOENT: the file or folder is gone (retention erased a spent run meanwhile).
+    public var isMissing: Bool {
+        if case .failed(_, _, let code) = self { code == ENOENT } else { false }
+    }
+
     static func from(errno code: Int32, operation: String, path: String) -> SpoolIOError {
         code == ENOSPC || code == EDQUOT ? .noSpace(operation: operation, path: path) : .failed(operation: operation, path: path, errno: code)
     }

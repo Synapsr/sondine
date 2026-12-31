@@ -235,7 +235,8 @@ about 31 s: the cost grew with use. Nothing was recorded in that time.
 
 **Why.** Recovery read and decoded in full the newest manifest of every run in
 the spool, before any device started. Retention unlinks the PCM of old runs
-and keeps their manifests (ADR 016): on that Mac 23,354 manifests (2.7 GB) in
+and kept their manifests (ADR 016, until its amendment of 2026-12-29 erased
+the folders of spent runs): on that Mac 23,354 manifests (2.7 GB) in
 18,823 runs, 18,823 decoded at each start (784 MB), of which 89 (5 MB) still
 had their PCM. For the others recovery parsed everything and then changed
 nothing (`missingData`). The profile of a generated spool of the same shape:
