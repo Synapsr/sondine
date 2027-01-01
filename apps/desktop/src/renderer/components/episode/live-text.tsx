@@ -10,15 +10,20 @@ import {
   type MouseEvent,
 } from "react";
 import { currentMatchClassName, highlightParts, matchClassName } from "../../lib/highlight";
-import { clock } from "../../lib/labels";
+import { clock, voiceName } from "../../lib/labels";
 import { scrollBehavior } from "../../lib/scroll-behavior";
 import { formatOffset } from "../../lib/time";
+import { sameVoice, voiceOfLabel, type Voice } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
+import { groupTurns } from "./transcript-view";
+import { VoiceAvatar } from "./voice-badge";
 
 // Near-live text (architecture §10) read as text, not as a list (Téo,
-// 2026-12-02): the live engine knows no voices, so no column names one; the
-// sentences run on in paragraphs cut at the pauses, each paragraph's time in
-// the margin, and the sentence being said ends the last one. A click on a
+// 2026-12-02): the sentences run on in paragraphs. Where voices are told
+// apart (ADR 068), a paragraph is a turn, under its voice's face and name as
+// in the final transcript; elsewhere they are cut at the pauses, each one's
+// time in the margin. The sentence being said ends the last one, or begins
+// the next when another voice says it, or one not known yet. A click on a
 // sentence plays from there. The page follows what is said while its end is
 // in view; scrolled up, the transcript's way down (scroll-ends.tsx), named
 // « Revenir au direct » then, brings it back.
@@ -30,8 +35,19 @@ const PARAGRAPH_MS = 60_000;
 
 interface Paragraph {
   readonly key: number;
-  readonly startMs: number;
+  /** Null for the sentence being said alone: it has no time yet. */
+  readonly startMs: number | null;
   readonly indexes: readonly number[];
+  /** Who says it, where voices are told apart. */
+  readonly voice?: Voice;
+}
+
+/** The sentence being said now, and the label of the voice saying it. */
+export interface Saying {
+  /** Empty when nothing is being said. */
+  readonly text: string;
+  /** Null until the voice is known. */
+  readonly speakerLabel: string | null;
 }
 
 export function paragraphsOf(segments: readonly TranscriptSegment[]): Paragraph[] {
@@ -49,6 +65,38 @@ export function paragraphsOf(segments: readonly TranscriptSegment[]): Paragraph[
   return paragraphs;
 }
 
+/**
+ * What is shown, the sentence being said in the last paragraph: `voices` by
+ * speaker label where they are told apart, null elsewhere.
+ */
+export function liveParagraphs(
+  segments: readonly TranscriptSegment[],
+  voices: ReadonlyMap<string, Voice> | null,
+  saying: Saying,
+): readonly Paragraph[] {
+  const written =
+    voices === null
+      ? paragraphsOf(segments)
+      : groupTurns(segments, voices).map(
+          (turn): Paragraph => ({
+            key: turn.key,
+            startMs: turn.startMs,
+            indexes: turn.segments,
+            voice: turn.voice,
+          }),
+        );
+  if (saying.text === "") return written;
+  const last = written.at(-1);
+  if (voices === null) {
+    // Nothing written yet: the words being said open the first paragraph.
+    return last === undefined ? [{ key: 0, startMs: Date.now(), indexes: [] }] : written;
+  }
+  const voice = voiceOfLabel(voices, saying.speakerLabel);
+  return voice.kind !== "unknown" && last?.voice !== undefined && sameVoice(last.voice, voice)
+    ? written
+    : [...written, { key: 0, startMs: null, indexes: [], voice }];
+}
+
 const scroller = () => document.getElementById("main");
 
 export function LiveText({
@@ -56,6 +104,7 @@ export function LiveText({
   episodeStart,
   playing,
   currentMatch,
+  voices,
   saying,
   ongoing,
   register,
@@ -68,15 +117,19 @@ export function LiveText({
   playing: number;
   /** The search's current match, by index; -1 when none. */
   currentMatch: number;
-  /** What is being said now, not yet a sentence; empty when nothing is. */
-  saying: string;
+  /** The voices by speaker label where they are told apart; null elsewhere. */
+  voices: ReadonlyMap<string, Voice> | null;
+  saying: Saying;
   /** The conversation goes on: the page follows it. */
   ongoing: boolean;
   register: (index: number, element: HTMLElement | null) => void;
   onPlay: (index: number, event: MouseEvent<HTMLElement>) => void;
   onKey: (event: KeyboardEvent<HTMLElement>, index: number) => void;
 }) {
-  const paragraphs = useMemo(() => paragraphsOf(segments), [segments]);
+  const paragraphs = useMemo(
+    () => liveParagraphs(segments, voices, saying),
+    [segments, voices, saying],
+  );
   const end = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   // Following: while the end is in view, new words keep it there.
@@ -95,23 +148,29 @@ export function LiveText({
   useEffect(() => {
     if (follow) end.current?.scrollIntoView({ block: "end", behavior: scrollBehavior() });
   }, [follow, segments.length, saying]);
-  // Nothing written yet, words being said: they open the first paragraph.
-  const shown =
-    paragraphs.length === 0 && saying !== ""
-      ? [{ key: 0, startMs: Date.now(), indexes: [] }]
-      : paragraphs;
   return (
     <div className="flex flex-col">
       <ol aria-label={m.episode_transcript()} className="flex max-w-[52rem] flex-col gap-m">
-        {shown.map((paragraph, at) => (
-          <li key={paragraph.key} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-s">
-            <span
-              title={clock(paragraph.startMs)}
-              className="pt-[calc((var(--line-m)-var(--line-s))/2)] font-data text-body-xs tabular-nums text-cte-text-muted"
-            >
-              {formatOffset(paragraph.startMs - episodeStart)}
-            </span>
-            <p className="text-body-m text-cte-text">
+        {paragraphs.map((paragraph, at) => (
+          <li
+            key={paragraph.key}
+            className={cn(
+              "grid",
+              voices === null
+                ? "grid-cols-[3.5rem_minmax(0,1fr)] gap-s"
+                : "grid-cols-[1.75rem_minmax(0,1fr)] gap-x-s",
+            )}
+          >
+            {paragraph.voice === undefined ? (
+              <Time
+                atMs={paragraph.startMs}
+                episodeStart={episodeStart}
+                className="pt-[calc((var(--line-m)-var(--line-s))/2)]"
+              />
+            ) : (
+              <TurnHead paragraph={paragraph} voice={paragraph.voice} episodeStart={episodeStart} />
+            )}
+            <p className="col-start-2 text-body-m text-cte-text">
               {paragraph.indexes.map((index) => {
                 const segment = segments[index];
                 if (segment === undefined) return null;
@@ -161,9 +220,9 @@ export function LiveText({
                   </Fragment>
                 );
               })}
-              {at === shown.length - 1 && saying !== "" ? (
+              {at === paragraphs.length - 1 && saying.text !== "" ? (
                 <span aria-live="polite" className="chat-shimmer">
-                  {saying}…
+                  {saying.text}…
                 </span>
               ) : null}
             </p>
@@ -172,5 +231,56 @@ export function LiveText({
       </ol>
       <div ref={end} aria-hidden className="h-xs" />
     </div>
+  );
+}
+
+function Time({
+  atMs,
+  episodeStart,
+  className,
+}: {
+  atMs: number | null;
+  episodeStart: number;
+  className?: string;
+}) {
+  if (atMs === null) return null;
+  return (
+    <span
+      title={clock(atMs)}
+      className={cn("font-data text-body-xs tabular-nums text-cte-text-muted", className)}
+    >
+      {formatOffset(atMs - episodeStart)}
+    </span>
+  );
+}
+
+/** A turn's face, name and time, as in the final transcript; nothing of a voice not known. */
+function TurnHead({
+  paragraph,
+  voice,
+  episodeStart,
+}: {
+  paragraph: Paragraph;
+  voice: Voice;
+  episodeStart: number;
+}) {
+  const known = voice.kind !== "unknown";
+  if (!known && paragraph.startMs === null) return null;
+  return (
+    <>
+      {known ? (
+        <VoiceAvatar
+          name={voice.kind === "self" ? voiceName(voice) : null}
+          voice={voice}
+          className="self-center"
+        />
+      ) : null}
+      <div className="col-start-2 flex min-h-[1.75rem] items-center gap-x-xs">
+        {known ? (
+          <span className="font-body font-medium text-body-s">{voiceName(voice)}</span>
+        ) : null}
+        <Time atMs={paragraph.startMs} episodeStart={episodeStart} />
+      </div>
+    </>
   );
 }

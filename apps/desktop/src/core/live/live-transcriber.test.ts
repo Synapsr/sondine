@@ -8,7 +8,7 @@ import {
   setLiveEnabled,
 } from "@sondine/db";
 import { EngineError } from "@sondine/engines";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Boot, rows, scalar, tempDb, type Run, type TempDb } from "../../../test/capture-fixture";
 import { fakeDiarizer, talkReader, type FakeDiarizer, type Talk } from "../../../test/fake-diarizer";
 import { fakeEngine, regionAudioReader, type FakeEngine } from "../../../test/fake-engine";
@@ -618,5 +618,48 @@ describe("near-live text with its voices", () => {
       text: "Bonjour Sondine",
       speakerLabel: "live/v1",
     });
+  });
+
+  it("writes a turn once when a sentence begins in the end of the last one", async () => {
+    boot.chunks(mic, 0, 30);
+    boot.region(mic, 2, 14);
+    // Its pre-roll reaches into the sentence before it.
+    boot.region(mic, 14.1, null);
+    talks.set(mic.trackRunId, [
+      [2, 10, 0],
+      [11, 18, 1],
+      [20, 24, 0],
+    ]);
+    const episodeId = open("in_person", 30);
+    const transcriber = live();
+    for (let tick = 0; tick < 4; tick += 1) await look(transcriber);
+    expect(spoken(episodeId)).toEqual([
+      [2, "live/v1", 1],
+      [11, "live/v2", 2],
+      [20, "live/v1", 1],
+    ]);
+    expect(voices?.turns(episodeId)).toHaveLength(3);
+  });
+
+  it("does not say again the words it just wrote", async () => {
+    boot.chunks(mic, 0, 8);
+    boot.region(mic, 2, null);
+    talks.set(mic.trackRunId, [
+      [2, 5, 0],
+      [6, 30, 1],
+    ]);
+    const episodeId = open("in_person", 8);
+    const transcriber = live();
+    await transcriber.tickOnce();
+    expect(transcriber.partial(episodeId)?.text).toBe("Bonjour Sondine Bonjour Sondine");
+    while (await voices?.stepOnce()) /* all of it */;
+    // As the first turn is published, before the line is read again.
+    const shown: (string | undefined)[] = [];
+    vi.spyOn(states, "push").mockImplementation(() =>
+      shown.push(transcriber.partial(episodeId)?.text),
+    );
+    await transcriber.tickOnce();
+    expect(spoken(episodeId)).toEqual([[2, "live/v1", 1]]);
+    expect(shown).toEqual(["Bonjour Sondine"]);
   });
 });

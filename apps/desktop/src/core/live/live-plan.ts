@@ -1,6 +1,6 @@
 import type { AnalysisInput } from "@sondine/db";
 import type { LiveUnit } from "../analysis/requests";
-import type { VoicedExtent, VoicedTurn, VoiceState } from "./live-voices";
+import type { Span, VoicedExtent, VoicedTurn, VoiceState } from "./live-voices";
 
 // What the live engine reads once voices are told apart (ADR 068): on the
 // side the diarizer hears, a unit per turn in place of one per sentence; on
@@ -63,37 +63,83 @@ export function voicedExtents(
   ].toSorted((a, b) => a.startMs - b.startMs);
 }
 
+/**
+ * The sentences still being said without what the ones before them hold: a
+ * region's pre-roll reaches into the end of the last one.
+ */
+export function afterSentences(
+  tails: readonly LiveUnit[],
+  sentences: readonly LiveUnit[],
+): LiveUnit[] {
+  return tails.flatMap((tail) => {
+    const from = sentences
+      .filter((unit) => unit.trackRunId === tail.trackRunId && unit.sampleStart <= tail.sampleStart)
+      .reduce((end, unit) => Math.max(end, unit.sampleEnd), tail.sampleStart);
+    if (from === tail.sampleStart) return [tail];
+    return from < tail.sampleEnd ? [part(tail, from, tail.sampleEnd)] : [];
+  });
+}
+
+/** The unbroken speech a unit is in: `units` that touch taken together. */
+export function stretches(units: readonly LiveUnit[]): (unit: LiveUnit) => Span {
+  const runs = new Map<number, { from: number; to: number }[]>();
+  for (const { trackRunId, sampleStart, sampleEnd } of units.toSorted(
+    (a, b) => a.sampleStart - b.sampleStart,
+  )) {
+    const spans = runs.get(trackRunId) ?? [];
+    runs.set(trackRunId, spans);
+    const last = spans.at(-1);
+    if (last !== undefined && sampleStart <= last.to) last.to = Math.max(last.to, sampleEnd);
+    else spans.push({ from: sampleStart, to: sampleEnd });
+  }
+  return (unit) =>
+    runs
+      .get(unit.trackRunId)
+      ?.find((span) => span.from <= unit.sampleStart && span.to >= unit.sampleEnd) ?? {
+      from: unit.sampleStart,
+      to: unit.sampleEnd,
+    };
+}
+
 /** A stretch this short between two things already read is not read on its own. */
 const MIN_REST = 8_000;
 
 /**
  * The units of one sentence by what is known of its voices: its turns; all of
  * it when nobody was told apart in it; what no turn holds when its voices did
- * not come in time.
+ * not come in time. A turn that goes on in the next sentence, without a break
+ * (`stretch`), is read whole, by the one it begins in.
  */
 export function voicedUnits(
   unit: LiveUnit,
   state: VoiceState,
   turns: readonly VoicedTurn[],
+  stretch: Span,
 ): VoicedUnit[] {
-  const inside = turns.flatMap((turn): VoicedUnit[] => {
+  const inside = turns.flatMap((turn): (Span & { readonly voice: number })[] => {
     if (turn.trackRunId !== unit.trackRunId) return [];
-    const from = Math.max(turn.from, unit.sampleStart);
-    const to = Math.min(turn.to, unit.sampleEnd);
-    if (to <= from) return [];
-    return [{ ...part(unit, from, to), key: `${keyOf(unit, from, to)}:v${turn.voice}`, voice: turn.voice }];
+    const from = Math.max(turn.from, stretch.from);
+    const to = Math.min(turn.to, stretch.to);
+    return from < unit.sampleEnd && to > unit.sampleStart ? [{ from, to, voice: turn.voice }] : [];
   });
-  if (state === "pending") return inside;
+  const voiced = inside
+    .filter(({ from }) => from >= unit.sampleStart)
+    .map(({ from, to, voice }) => ({
+      ...part(unit, from, to),
+      key: `${keyOf(unit, from, to)}:v${voice}`,
+      voice,
+    }));
+  if (state === "pending") return voiced;
   if (inside.length === 0) return [unit];
-  if (state === "heard") return inside;
+  if (state === "heard") return voiced;
   const rest: VoicedUnit[] = [];
   let from = unit.sampleStart;
-  for (const turn of [...inside.toSorted((a, b) => a.sampleStart - b.sampleStart), null]) {
-    const to = turn?.sampleStart ?? unit.sampleEnd;
+  for (const turn of [...inside.toSorted((a, b) => a.from - b.from), null]) {
+    const to = turn?.from ?? unit.sampleEnd;
     if (to - from >= MIN_REST) rest.push(part(unit, from, to));
-    from = Math.max(from, turn?.sampleEnd ?? from);
+    from = Math.max(from, turn?.to ?? from);
   }
-  return [...inside, ...rest];
+  return [...voiced, ...rest];
 }
 
 const keyOf = (unit: LiveUnit, from: number, to: number) => `${unit.trackRunId}:${from}:${to}`;

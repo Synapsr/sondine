@@ -4,7 +4,7 @@
 // the user's data folder or real hardware.
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { connect, type Page } from "./cdp.ts";
@@ -31,6 +31,8 @@ export async function launch({
   width = 1280,
   height = 820,
   preview = false,
+  build = preview,
+  log,
   beforeLoad,
   onStarted,
 }: {
@@ -39,13 +41,17 @@ export async function launch({
   readonly width?: number;
   readonly height?: number;
   readonly preview?: boolean;
+  /** False: `preview` runs the build already in `out/`. */
+  readonly build?: boolean;
+  /** A file that keeps what the app logs. */
+  readonly log?: string;
   /** Script run in the window before its own on every load. */
   readonly beforeLoad?: string;
   /** Called as soon as the app is started, with what stops it: a script stopped meanwhile can. */
   readonly onStarted?: (stop: () => Promise<void>) => void;
 }): Promise<Launched> {
   await run("node", ["scripts/compile-messages.mjs"]);
-  if (preview) await run("npx", ["electron-vite", "build"]);
+  if (build) await run("npx", ["electron-vite", "build"]);
   const port = 9300 + Math.floor(Math.random() * 600);
   // The Swift helper on fake hardware when it is built; otherwise the
   // protocol fake, which takes no --hal.
@@ -69,8 +75,12 @@ export async function launch({
     preview
       ? ["electron", ".", `--remote-debugging-port=${port}`, ...rendering]
       : ["electron-vite", "dev", "--remoteDebuggingPort", String(port), "--", ...rendering],
-    { cwd: app, env, detached: true, stdio: ["ignore", "ignore", "pipe"] },
+    { cwd: app, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
+  const kept = log === undefined ? null : createWriteStream(log, { flags: "a" });
+  // Read in any case: a pipe nobody reads fills, and the app waits on it.
+  child.stdout.on("data", (chunk: Buffer) => kept?.write(chunk));
+  child.stderr.on("data", (chunk: Buffer) => kept?.write(chunk));
   let stderr = "";
   child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4000)));
   const stop = async () => {

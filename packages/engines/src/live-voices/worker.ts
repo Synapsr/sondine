@@ -139,7 +139,9 @@ export function createLiveDiarizer(options: LiveDiarizerOptions): LiveDiarizer {
       return;
     }
     if (line.type === "error" || line.type === "fatal") {
-      fail(target, new EngineError("crashed", `the live worker refused (${line.type})`));
+      // Fatal before `ready`: the weights were refused, and would be again.
+      const code = line.type === "fatal" && onReady !== null ? "load_failed" : "crashed";
+      fail(target, new EngineError(code, `the live worker refused (${line.type})`));
     }
   }
 

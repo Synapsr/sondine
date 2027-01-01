@@ -71,6 +71,8 @@ export function useFollowEpisodeChanges(): void {
     seen.current = revision;
     if (previous === undefined || previous === revision) return;
     void queryClient.invalidateQueries({ queryKey: orpc.episodes.key() });
+    // With the sentences just written: the one being said goes on after them.
+    void queryClient.invalidateQueries({ queryKey: orpc.live.partial.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.search.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.tags.key() });
     // A voice named on the phone renames the journal's lines.

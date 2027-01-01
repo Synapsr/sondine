@@ -76,7 +76,7 @@ import {
   type useContextAdd,
 } from "./context-strip";
 import { useDeleteEpisode } from "./episode-menu";
-import { LiveText } from "./live-text";
+import { LiveText, type Saying } from "./live-text";
 import { scrollBehavior } from "../../lib/scroll-behavior";
 import { holdInPlace } from "./arrival-hold";
 import { askToShowContext } from "./context-focus";
@@ -216,7 +216,7 @@ export function Transcript({
   /** A deleted passage held everything said: the recording is gone. */
   onEpisodeDeleted: () => void;
   /** What is being said now in an ongoing conversation, not yet a sentence. */
-  saying: string;
+  saying: Saying;
 }) {
   const player = usePlayer();
   const episodeId = detail.episode.id;
@@ -600,7 +600,7 @@ export function Transcript({
     [],
   );
   const splitPendingAt = split.isPending ? split.variables.atMs : null;
-  const liveText = detail.episode.live || (detail.episode.state === "open" && saying !== "");
+  const liveText = detail.episode.live || (detail.episode.state === "open" && saying.text !== "");
   return (
     <AddingContext value={adding}>
       {/* The text, and beside it a column of its own for the jumps to either end. */}
@@ -622,6 +622,7 @@ export function Transcript({
               episodeStart={episodeStart}
               playing={playingIndex}
               currentMatch={currentMatch}
+              voices={detail.speakers.length === 0 ? null : voices}
               saying={saying}
               ongoing={detail.episode.state === "open"}
               register={actions.register}
@@ -709,7 +710,7 @@ export function Transcript({
             />
           )}
         </div>
-        {segments.length === 0 && saying === "" ? null : (
+        {segments.length === 0 && saying.text === "" ? null : (
           <ScrollEnds live={liveText && detail.episode.state === "open"} onJump={jumped} />
         )}
       </div>

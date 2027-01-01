@@ -99,7 +99,8 @@ const BUSY_RETRY_MS = 200;
 /** A worker that failed this long ago starts its pauses afresh. */
 const FORGIVE_MS = 10 * 60_000;
 
-interface Span {
+/** A stretch of a run's samples. */
+export interface Span {
   readonly from: number;
   readonly to: number;
 }
@@ -238,6 +239,12 @@ export class LiveVoices {
 
   turns(episodeId: number): readonly VoicedTurn[] {
     return this.conversations.get(episodeId)?.turns ?? [];
+  }
+
+  /** Whether a run is one whose voices are told apart. */
+  hears(episodeId: number, trackRunId: number): boolean {
+    const target = this.targets.find((each) => each.episodeId === episodeId);
+    return target?.extents.some((extent) => extent.trackRunId === trackRunId) ?? false;
   }
 
   /** Who is being heard now in a run, if one voice only and already numbered. */
@@ -617,24 +624,18 @@ function common(a: Part, b: Part): number {
 
 /** Forgets what a conversation knows outside the speech it still has. */
 function keepWithin(conversation: Conversation, extents: readonly VoicedExtent[]): void {
+  // Sentences that touch hold a turn between them, once.
+  const speech: Spans = new Map();
+  for (const extent of extents) add(speech, extent.trackRunId, extent);
   conversation.turns = conversation.turns.flatMap((turn) =>
-    extents.flatMap((extent) => {
-      if (common(turn, extent) < MIN_TURN) return [];
-      if (turn.from >= extent.from && turn.to <= extent.to) return [turn];
-      const from = Math.max(turn.from, extent.from);
-      return [{ ...turn, from, to: Math.min(turn.to, extent.to) }];
-    }),
+    intersect(turn, speech)
+      .filter((part) => part.to - part.from >= MIN_TURN)
+      .map((part) => ({ ...part, voice: turn.voice })),
   );
   for (const [trackRunId, spans] of conversation.covered) {
     conversation.covered.set(
       trackRunId,
-      spans.flatMap((span) =>
-        extents.flatMap((extent) => {
-          const part = { trackRunId, ...span };
-          if (common(part, extent) === 0) return [];
-          return [{ from: Math.max(span.from, extent.from), to: Math.min(span.to, extent.to) }];
-        }),
-      ),
+      spans.flatMap((span) => intersect({ trackRunId, ...span }, speech)),
     );
   }
 }

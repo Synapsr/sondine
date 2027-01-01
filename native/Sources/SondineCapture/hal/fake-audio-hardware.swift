@@ -316,6 +316,14 @@ public final class FakeAudioHardware: AudioHardware, @unchecked Sendable {
         }
     }
 
+    /// The name of the tap an aggregate holds; nil for a device.
+    public func tapName(ofAggregate id: HALObjectID) -> String? {
+        state.withLock { state in
+            guard let aggregate = state.aggregates.first(where: { $0.id == id }) else { return nil }
+            return state.taps.first { aggregate.description.tapUIDs.contains($0.uid) }?.description.name
+        }
+    }
+
     /// Calls the started IOProc of the aggregate that holds the tap with this name.
     public func deliverToTap(named name: String, samples: [Float], hostTicks: UInt64) {
         let aggregate = state.withLock { state -> HALObjectID? in

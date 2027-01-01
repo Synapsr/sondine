@@ -29,7 +29,15 @@ import {
   type RequestPlan,
 } from "../analysis/requests";
 import type { ReadTrackAudio } from "../audio/track-audio";
-import { onSide, voicedExtents, voicedUnits, voiceSide, type VoicedUnit } from "./live-plan";
+import {
+  afterSentences,
+  onSide,
+  stretches,
+  voicedExtents,
+  voicedUnits,
+  voiceSide,
+  type VoicedUnit,
+} from "./live-plan";
 import type { LiveVoices, VoicesTarget } from "./live-voices";
 
 // Near-live text (architecture §10, ADR 019), when the user turns it on:
@@ -140,8 +148,10 @@ export class LiveTranscriber {
   /** Each open episode's sentence being said, in memory only: replaced at each commit. */
   private readonly partials = new Map<
     number,
-    { readonly text: string; readonly atMs: number; readonly speakerLabel: string | null }
+    { readonly segments: readonly SegmentInput[]; readonly atMs: number; readonly tail: LiveUnit }
   >();
+  /** How far each run's text is published, by run: the sentence being said begins after it. */
+  private readonly written = new Map<number, number>();
   private epoch: number;
   private lastRequestAt = 0;
   private requests = 0;
@@ -383,9 +393,11 @@ export class LiveTranscriber {
     if (voices === undefined || side === null) {
       return { units: sentences, target: null, waiting: false };
     }
-    const tails = openLiveTails(input, watermarks, WHOLE_TAIL_MS).filter(
-      (tail) => !this.holdsDeleted(tail),
+    const tails = afterSentences(
+      openLiveTails(input, watermarks, WHOLE_TAIL_MS).filter((tail) => !this.holdsDeleted(tail)),
+      sentences,
     );
+    const stretchOf = stretches([...sentences, ...tails]);
     const isDone = (unit: LiveUnit) => isReady(unit, input, watermarks);
     const extents = voicedExtents(input, side, sentences, tails, isDone, watermarks);
     const target = { episodeId: input.episodeId, extents };
@@ -404,10 +416,11 @@ export class LiveTranscriber {
           )
         : "pending";
       if (state === "pending") waiting = true;
-      return voicedUnits(unit, state, turns);
+      return voicedUnits(unit, state, turns, stretchOf(unit));
     });
     for (const tail of tails) {
-      if (onSide(tail.trackKey, side)) units.push(...voicedUnits(tail, "pending", turns));
+      if (!onSide(tail.trackKey, side)) continue;
+      units.push(...voicedUnits(tail, "pending", turns, stretchOf(tail)));
     }
     return { units, target, waiting };
   }
@@ -418,7 +431,13 @@ export class LiveTranscriber {
     readonly atMs: number;
     readonly speakerLabel: string | null;
   } | null {
-    return this.partials.get(episodeId) ?? null;
+    const partial = this.partials.get(episodeId);
+    if (partial === undefined) return null;
+    // Both asked when read: a voice is known a moment after its words, and
+    // words just published are not said again after themselves.
+    const { segments, atMs, tail } = partial;
+    const text = wordsAfter(segments, tail.sampleRate, this.written.get(tail.trackRunId) ?? 0);
+    return { text, atMs, speakerLabel: this.sayingLabel(episodeId, tail) };
   }
 
   /**
@@ -460,15 +479,7 @@ export class LiveTranscriber {
     this.followed.set(episodeId, newest.key);
     if (demanded) this.deps.onRead?.(episodeId, segments);
     if (this.demandOnly) return sentMs;
-    const text = segments
-      .map((segment) => segment.text)
-      .join(" ")
-      .trim();
-    this.partials.set(episodeId, {
-      text,
-      atMs: this.now(),
-      speakerLabel: this.sayingLabel(episodeId, newest),
-    });
+    this.partials.set(episodeId, { segments, atMs: this.now(), tail: newest });
     return sentMs;
   }
 
@@ -513,10 +524,12 @@ export class LiveTranscriber {
 
   /** Whose sentence is being said, where voices are told apart; null until it is known. */
   private sayingLabel(episodeId: number, tail: LiveUnit): string | null {
-    const { voices, db } = this.deps;
-    const side = voiceSide(loadAnalysisInput(db, episodeId)?.context ?? null);
-    if (voices === undefined || side === null || voices.turns(episodeId).length === 0) return null;
-    if (!onSide(tail.trackKey, side)) return side === "played" ? CALL_MICROPHONE : null;
+    const { voices } = this.deps;
+    if (voices === undefined || voices.turns(episodeId).length === 0) return null;
+    // Turns are known, so this conversation has a side: the played one, or the microphone's.
+    if (!voices.hears(episodeId, tail.trackRunId)) {
+      return tail.trackKey.startsWith("input:") ? CALL_MICROPHONE : null;
+    }
     const voice = voices.speaking(episodeId, tail.trackRunId);
     return voice === null ? null : liveVoiceLabel(voice);
   }
@@ -668,6 +681,9 @@ export class LiveTranscriber {
         segments: result.segmentCount,
       });
       this.published.set(input.episodeId, signature);
+      for (const { trackRunId, sampleEnd } of included) {
+        this.written.set(trackRunId, Math.max(this.written.get(trackRunId) ?? 0, sampleEnd));
+      }
       this.revision += 1;
       this.deps.onState(this.state, this.revision);
       return "done";
@@ -703,6 +719,7 @@ export class LiveTranscriber {
     this.waits.clear();
     this.skipped.clear();
     this.partials.clear();
+    this.written.clear();
     this.followed.clear();
     this.deps.voices?.deleted();
   }
@@ -713,6 +730,20 @@ export class LiveTranscriber {
     this.state = state;
     this.deps.onState(state, this.revision);
   }
+}
+
+/** The words of a sentence being said that begin after `sample`. */
+function wordsAfter(segments: readonly SegmentInput[], rate: number, sample: number): string {
+  return segments
+    .flatMap(({ text, words, sampleStart, sampleEnd }) => {
+      if (sampleStart >= sample) return [text];
+      if (sampleEnd <= sample) return [];
+      const from = ((sample - sampleStart) * 1000) / rate;
+      const first = words?.find((word) => (word.startMs + word.endMs) / 2 >= from);
+      return first === undefined ? [] : [text.slice(first.charStart)];
+    })
+    .join(" ")
+    .trim();
 }
 
 function runClosed(unit: LiveUnit, input: AnalysisInput): boolean {
