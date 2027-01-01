@@ -1,6 +1,6 @@
 import {
   PARAKEET_CAPABILITIES,
-  PARAKEET_MANIFEST,
+  PARAKEET_ULTRA_MANIFEST,
   PARAKEET_RESOURCES,
   type AsrEngine,
   type AsrRequest,
@@ -16,7 +16,7 @@ import { shareEngine } from "@sondine/engines";
 function fakeEngine() {
   const requests: AsrRequest[] = [];
   const engine: AsrEngine = {
-    manifest: PARAKEET_MANIFEST,
+    manifest: PARAKEET_ULTRA_MANIFEST,
     capabilities: PARAKEET_CAPABILITIES,
     resources: PARAKEET_RESOURCES,
     state: () => "ready",

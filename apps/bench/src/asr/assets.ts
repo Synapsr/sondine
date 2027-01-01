@@ -45,6 +45,18 @@ export const PROBE_WEIGHTS = {
     path: "models/parakeet-tdt-0.6b-v3/parakeet-tdt-0.6B-v3-F16.gguf",
     license: "CC-BY-4.0",
   },
+  // What Sondine downloads since 2027-01-01 (PARAKEET_ULTRA_ARTIFACT).
+  "parakeet-ultra": {
+    url: hf(
+      "Synapsr/parakeet-ultra-speech-cpp-gguf",
+      "8315d4861cda6b1f791f069ece03e4cc7c03d983",
+      "parakeet-ultra-F16.gguf",
+    ),
+    sizeBytes: 1_255_370_656,
+    sha256: "100a8db398ea951350643fb9fd5798575230820765eb73d47e045758f223029a",
+    path: "models/parakeet-ultra/parakeet-ultra-F16.gguf",
+    license: "CC-BY-4.0",
+  },
   "qwen3-asr-1.7b": {
     url: hf(
       "sakasegawa/Qwen3-ASR-1.7B-GGUF",

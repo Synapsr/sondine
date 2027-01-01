@@ -396,6 +396,7 @@
   "model_problem_too_large": "The server sent more than the model’s size.",
   "model_ready": "Installed and verified.",
   "model_engine_ready_partial": "Ready to transcribe, without capitals or punctuation for now.",
+  "model_replaces": "More accurate than {name}, which it replaces once installed ({size} freed).",
   "model_requirements": "{size} · needs a Mac with {memory} of memory · this Mac: {mac}",
   "model_resume": "Resume the download ({size})",
   "model_verifying": "Verifying",

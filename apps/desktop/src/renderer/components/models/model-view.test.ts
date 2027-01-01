@@ -11,6 +11,9 @@ import {
   modelsReady,
   modelsTooBig,
   modelView,
+  offered,
+  redoModels,
+  standIn,
   unusedNemotron,
 } from "./model-view";
 
@@ -30,6 +33,7 @@ const artifact = (patch: Partial<ModelArtifactStatus> = {}): ModelArtifactStatus
   downloadNeedsBytes: 33 * GB,
   problem: null,
   license: { name: "OpenMDW-1.1", url: "https://huggingface.co/org/repo/blob/abc/LICENSE" },
+  replacedBy: null,
   ...patch,
 });
 
@@ -102,10 +106,56 @@ describe("model view", () => {
   });
 });
 
+describe("a model another replaced (Parakeet v3 by Ultra)", () => {
+  const ultra = artifact({ artifactId: "parakeet-ultra-f16", role: "live" });
+  const v3 = artifact({
+    artifactId: "parakeet-tdt-0.6b-v3-f16",
+    role: "live",
+    phase: "ready",
+    replacedBy: "parakeet-ultra-f16",
+  });
+  const both = { ...status(ultra), artifacts: [ultra, v3] };
+
+  it("is offered to no one", () => {
+    expect(both.artifacts.filter(offered).map((entry) => entry.artifactId)).toEqual([
+      "parakeet-ultra-f16",
+    ]);
+  });
+
+  it("is named by its successor while it still writes, and no more once that one is ready", () => {
+    expect(standIn(both, ultra)?.artifactId).toBe("parakeet-tdt-0.6b-v3-f16");
+    expect(standIn({ ...both, artifacts: [ultra, { ...v3, phase: "missing" }] }, ultra)).toBeNull();
+    const ready = { ...ultra, phase: "ready" as const };
+    expect(standIn({ ...both, artifacts: [ready, v3] }, ready)).toBeNull();
+  });
+
+  it("is offered by « Refaire » under its own name until its successor is ready", () => {
+    const cohere = artifact({ artifactId: "cohere", displayName: "Cohere", phase: "ready" });
+    const models = [
+      { artifactId: "parakeet-ultra-f16", available: true },
+      { artifactId: "cohere", available: true },
+      { artifactId: "absent", available: true },
+    ];
+    const v3Only = { ...both, artifacts: [ultra, { ...v3, displayName: "Parakeet v3" }, cohere] };
+    expect(redoModels(models, v3Only, "cohere")).toEqual([
+      { artifactId: "cohere", displayName: "Cohere" },
+      { artifactId: "parakeet-ultra-f16", displayName: "Parakeet v3" },
+    ]);
+    const installed = { ...ultra, displayName: "Parakeet Ultra", phase: "ready" as const };
+    expect(redoModels(models, { ...both, artifacts: [installed, cohere] }, undefined)).toEqual([
+      { artifactId: "parakeet-ultra-f16", displayName: "Parakeet Ultra" },
+      { artifactId: "cohere", displayName: "Cohere" },
+    ]);
+    expect(redoModels(models, { ...both, artifacts: [ultra, cohere] }, undefined)).toEqual([
+      { artifactId: "cohere", displayName: "Cohere" },
+    ]);
+  });
+});
+
 describe("models the transcript needs", () => {
   it("leaves near-live text's model out of onboarding", () => {
     const ready = artifact({ phase: "ready" });
-    const live = artifact({ artifactId: "parakeet-tdt-0.6b-v3-f16", role: "live" });
+    const live = artifact({ artifactId: "parakeet-ultra-f16", role: "live" });
     expect(modelsReady({ ...status(ready), artifacts: [ready, live] })).toBe(true);
     expect(modelsReady({ ...status(live), artifacts: [live] })).toBe(false);
     expect(

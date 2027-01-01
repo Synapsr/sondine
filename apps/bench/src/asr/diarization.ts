@@ -46,10 +46,11 @@ export type DiarizerId = (typeof DIARIZER_IDS)[number];
 export const PASS_IDS = ["regions", "split", "timed"] as const;
 export type PassId = (typeof PASS_IDS)[number];
 
-export type DiarizedEngine = "qwen3-asr-1.7b" | "parakeet-tdt-0.6b-v3";
+export type DiarizedEngine = "qwen3-asr-1.7b" | "parakeet-tdt-0.6b-v3" | "parakeet-ultra";
 export const DIARIZED_ENGINES: readonly DiarizedEngine[] = [
   "qwen3-asr-1.7b",
   "parakeet-tdt-0.6b-v3",
+  "parakeet-ultra",
 ];
 
 interface Turn {

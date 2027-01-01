@@ -11,8 +11,7 @@ import {
   wordErrorRate,
   type ErrorCounts,
 } from "@sondine/core";
-import type { Corpus } from "./corpus.ts";
-import { loadSamples } from "./corpus.ts";
+import { loadSamples, type Corpus, type CorpusItem } from "./corpus.ts";
 import { createBenchEngine } from "./engines.ts";
 import type { EngineId } from "./ids.ts";
 import { bootstrapRate } from "./score.ts";
@@ -27,7 +26,7 @@ export const ASR_RESULT_SCHEMA = "sondine-bench/asr/1";
 
 export interface ItemResult {
   readonly id: string;
-  readonly language: "fr" | "en";
+  readonly language: CorpusItem["language"];
   readonly durationMs: number;
   readonly reference: string;
   readonly hypothesis: string;
@@ -216,8 +215,11 @@ export async function runAsr(options: {
       const wallMs = performance.now() - began;
       await samplePeak();
       provenance ??= result.provenance;
-      const ref = frNormTokens(item.reference, { language: item.language });
-      const hyp = frNormTokens(result.text, { language: item.language });
+      // fr-norm knows French and English; the others take its English path
+      // (case, punctuation and apostrophes; digits as written), the same for both engines.
+      const norm = { language: item.language === "fr" ? "fr" : "en" } as const;
+      const ref = frNormTokens(item.reference, norm);
+      const hyp = frNormTokens(result.text, norm);
       const words = wordErrorRate(ref, hyp, { alignment: false });
       const chars = charErrorRate(ref.join(" "), hyp.join(" "), { alignment: false });
       items.push({

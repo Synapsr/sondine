@@ -90,7 +90,7 @@ export const DEFAULT_DICTATION_SETTINGS: DictationSettings = {
   enabled: false,
   shortcuts: [DEFAULT_DICTATION_SHORTCUT],
   mode: "hold-or-double-tap",
-  model: "parakeet-tdt-0.6b-v3-f16",
+  model: "parakeet-ultra-f16",
   language: "auto",
   sounds: true,
   escapeHoldMs: 1000,
@@ -101,6 +101,15 @@ export const DEFAULT_DICTATION_SETTINGS: DictationSettings = {
 };
 
 const KEY = "dictation.self";
+
+/**
+ * Models a newer one replaced, as a setting may still name them: Parakeet v3,
+ * whose place Parakeet Ultra took (2027-01-01). v3 writes until Ultra is
+ * downloaded, on the same worker.
+ */
+const REPLACED_MODELS: Readonly<Record<string, string>> = {
+  "parakeet-tdt-0.6b-v3-f16": "parakeet-ultra-f16",
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -172,7 +181,10 @@ export function parseDictationSettings(value: unknown): DictationSettings {
       mode === "double-tap" && shortcuts.every((shortcut) => shortcut.kind === "key")
         ? "hold-or-double-tap"
         : mode,
-    model: typeof value.model === "string" && value.model !== "" ? value.model : d.model,
+    model:
+      typeof value.model === "string" && value.model !== ""
+        ? (REPLACED_MODELS[value.model] ?? value.model)
+        : d.model,
     language:
       typeof value.language === "string" && DICTATION_LANGUAGE.test(value.language)
         ? value.language

@@ -239,6 +239,7 @@ describe("model manager", () => {
           downloadNeedsBytes: content.byteLength + 14 * 1024 ** 3,
           problem: null,
           license: { name: "MIT", url: "https://example.invalid/LICENSE" },
+          replacedBy: null,
         },
       ],
       freeDiskBytes: 50 * 1024 ** 3,
@@ -537,6 +538,36 @@ describe("model manager", () => {
     await phase(h, "ready");
     expect(h.installed).toHaveLength(1);
     expect(requests).toHaveLength(0);
+  });
+
+  it("offers a replaced artifact to no one, and keeps it working while it is installed", async () => {
+    const replaced = { ...artifact(), replacedBy: "next-model" };
+    // A download of it stopped before the replacement: its bytes go at launch.
+    const partial = join(artifactDirectory(root, replaced), ARTIFACT_LAYOUT.downloadPartial);
+    mkdirSync(dirname(partial), { recursive: true });
+    writeFileSync(partial, content.subarray(0, 1024));
+    placeFound();
+    const h = harness({ catalog: [replaced] });
+    h.manager.start();
+    await phase(h, "missing");
+    expect(h.latest()).toMatchObject({ replacedBy: "next-model", partialBytes: 0, found: null });
+    expect(onDisk(replaced)).toBe(0);
+    await h.manager.download("test-model");
+    await h.manager.import("test-model", join(home, "Old App/model.gguf"));
+    expect((await h.manager.addFile(["test-model"])).outcome).toBe("busy");
+    expect(requests).toHaveLength(0);
+    expect(h.latest().phase).toBe("missing");
+
+    // Installed before it was replaced: verified at launch, it works until it is erased.
+    const source = join(dir, "source.gguf");
+    writeFileSync(source, content);
+    await importArtifact({ root, artifact: replaced, source });
+    const kept = harness({ catalog: [replaced] });
+    kept.manager.start();
+    await phase(kept, "ready");
+    expect(kept.manager.installed("test-model")).not.toBeNull();
+    await kept.manager.erase("test-model");
+    expect(kept.manager.installed("test-model")).toBeNull();
   });
 
   it("checks an installed artifact at launch, and reports a changed one as corrupt", async () => {

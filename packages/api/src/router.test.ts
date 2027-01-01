@@ -106,7 +106,7 @@ const dictationStatus = {
       },
     ],
     mode: "hold-or-double-tap" as const,
-    model: "parakeet-tdt-0.6b-v3-f16",
+    model: "parakeet-ultra-f16",
     language: "auto",
     sounds: true,
     escapeHoldMs: 1000 as const,
@@ -117,7 +117,7 @@ const dictationStatus = {
   },
   models: [
     {
-      artifactId: "parakeet-tdt-0.6b-v3-f16",
+      artifactId: "parakeet-ultra-f16",
       runtime: "speech.cpp" as const,
       available: true,
       languages: ["fr", "en"],
@@ -153,6 +153,7 @@ const models: ModelsStatus = {
       downloadNeedsBytes: 18_997_225_856 + 14 * 1024 ** 3,
       problem: null,
       license: { name: "OpenMDW-1.1", url: "https://huggingface.co/org/repo/blob/abc/LICENSE" },
+      replacedBy: null,
     },
   ],
   freeDiskBytes: 100 * 1024 ** 3,

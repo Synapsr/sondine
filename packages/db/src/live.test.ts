@@ -21,7 +21,7 @@ let episodeId: number;
 let trackRunId: number;
 
 const engine = {
-  engineId: "parakeet-tdt-0.6b-v3",
+  engineId: "parakeet-ultra",
   engineVersion: "1",
   engineRuntime: "speech.cpp 0.9.3",
   adapterClass: "product",

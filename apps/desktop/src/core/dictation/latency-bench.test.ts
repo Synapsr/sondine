@@ -6,7 +6,8 @@ import { buildVocabulary } from "@sondine/core";
 import { DEFAULT_DICTATION_SETTINGS, type DictationSettings } from "@sondine/db";
 import {
   createParakeetEngine,
-  PARAKEET_ARTIFACT,
+  PARAKEET_ARTIFACTS,
+  PARAKEET_ULTRA_ARTIFACT,
   shareEngine,
   type AsrEngine,
 } from "@sondine/engines";
@@ -18,7 +19,7 @@ import { dictationOutput } from "./output";
 // Opt-in, on this Mac's own model: the time from the key's release to the
 // text core hands to main for pasting, for Sondine's own dictation (ADR 056).
 //
-//   SONDINE_BENCH=1 SONDINE_SPEECH_BINARY=<speech> SONDINE_PARAKEET_MODEL=<model.gguf> \
+//   SONDINE_BENCH=1 SONDINE_SPEECH_BINARY=<speech> SONDINE_PARAKEET_MODEL=<model.gguf> [SONDINE_PARAKEET_ARTIFACT=<id>] \
 //     pnpm --filter @sondine/desktop exec vitest run src/core/dictation/latency-bench.test.ts
 //
 // Real: DictationController, its session, speech.cpp's worker and Parakeet,
@@ -41,6 +42,14 @@ import { dictationOutput } from "./output";
 const enabled = process.env["SONDINE_BENCH"] === "1";
 const speechBinary = process.env["SONDINE_SPEECH_BINARY"] ?? "";
 const modelPath = process.env["SONDINE_PARAKEET_MODEL"] ?? "";
+/**
+ * The Parakeet the file is: Ultra, or v3 with
+ * SONDINE_PARAKEET_ARTIFACT=parakeet-tdt-0.6b-v3-f16 (to compare them).
+ */
+const PARAKEET =
+  PARAKEET_ARTIFACTS.find(
+    (artifact) => artifact.artifactId === process.env["SONDINE_PARAKEET_ARTIFACT"],
+  ) ?? PARAKEET_ULTRA_ARTIFACT;
 /** The helper's dictation tick, ms. */
 const TICK_MS = 100;
 /**
@@ -179,12 +188,12 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
     const engine = createParakeetEngine({
       speechBinary,
       artifact: {
-        artifactId: PARAKEET_ARTIFACT.artifactId,
-        version: PARAKEET_ARTIFACT.version,
+        artifactId: PARAKEET.artifactId,
+        version: PARAKEET.version,
         dir: join(modelPath, ".."),
         path: modelPath,
-        sizeBytes: PARAKEET_ARTIFACT.sizeBytes,
-        sha256: PARAKEET_ARTIFACT.sha256,
+        sizeBytes: PARAKEET.sizeBytes,
+        sha256: PARAKEET.sha256,
         licenseId: "CC-BY-4.0",
       },
     });
@@ -228,12 +237,12 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
       engineFor: () => dictate,
       models: () => [
         {
-          artifactId: PARAKEET_ARTIFACT.artifactId,
+          artifactId: PARAKEET.artifactId,
           runtime: "speech.cpp",
           available: true,
           languages: ["fr", "en"],
           detectsLanguage: true,
-          waitMs: 160,
+          waitMs: 170,
           highlight: "hears-language",
           retired: false,
         },

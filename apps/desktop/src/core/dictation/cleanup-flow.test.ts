@@ -15,7 +15,7 @@ import {
   CLEANUP_RESOURCES,
   EngineError,
   PARAKEET_CAPABILITIES,
-  PARAKEET_MANIFEST,
+  PARAKEET_ULTRA_MANIFEST,
   PARAKEET_RESOURCES,
   type AsrEngine,
   type EngineState,
@@ -38,7 +38,7 @@ const OTHER = "0a1b2c3d-0000-4000-8000-000000000001";
 
 function speech(text: string): AsrEngine {
   return {
-    manifest: PARAKEET_MANIFEST,
+    manifest: PARAKEET_ULTRA_MANIFEST,
     capabilities: PARAKEET_CAPABILITIES,
     resources: PARAKEET_RESOURCES,
     state: () => "ready",

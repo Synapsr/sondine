@@ -379,7 +379,7 @@ private let spokenCueIndex: [String: SpokenCue] = spokenCues.reduce(into: [:]) {
     if index[cue.word] == nil { index[cue.word] = cue }
 }
 
-/// Hex's list, whole, then the other languages Parakeet TDT 0.6B v3 transcribes, each with its
+/// Hex's list, whole, then the other languages Parakeet transcribes (Ultra, as v3: the same 25), each with its
 /// words for « look », « here / there », « now » and « this / that »: attention words strong
 /// (56–58), the weak deictics 42–44. A word that is a very common word of another listed language
 /// (an article, a pronoun, « not », « or ») is weak, as Hex makes German « hier », or left out.

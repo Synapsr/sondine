@@ -31,7 +31,7 @@ function dictation(uid: string, from: number, to: number, nowMs = s(300)) {
       endedWallMs: s(to),
       engineText: "le texte",
       text: "Le texte.",
-      model: "parakeet-tdt-0.6b-v3-f16",
+      model: "parakeet-ultra-f16",
       appBundleId: null,
       outcome: "pasted",
     },

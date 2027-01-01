@@ -11,7 +11,12 @@ import {
   type Database as Db,
   type SegmentInput,
 } from "@sondine/db";
-import { createParakeetEngine, PARAKEET_ARTIFACT, type AsrEngine } from "@sondine/engines";
+import {
+  createParakeetEngine,
+  PARAKEET_ARTIFACTS,
+  PARAKEET_ULTRA_ARTIFACT,
+  type AsrEngine,
+} from "@sondine/engines";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { Api } from "../src/core/api-services";
@@ -27,7 +32,7 @@ import { captureOptions, recordingMain, tempDataDir } from "./support";
 // real sondine-annotate — the packaged, signed one when given.
 //
 //   SONDINE_ANNOTATE_E2E=1 SONDINE_ANNOTATE_HELPER=<sondine-annotate> \
-//   SONDINE_SPEECH_BINARY=<speech> SONDINE_PARAKEET_MODEL=<model.gguf> \
+//   SONDINE_SPEECH_BINARY=<speech> SONDINE_PARAKEET_MODEL=<model.gguf> [SONDINE_PARAKEET_ARTIFACT=<id>] \
 //     nice -n 19 pnpm --filter @sondine/desktop exec vitest run test/annotate-e2e.test.ts
 //
 // The helper films the real screen (Screen Recording goes to the terminal
@@ -52,6 +57,14 @@ const enabled = process.env["SONDINE_ANNOTATE_E2E"] === "1";
 const helper = process.env["SONDINE_ANNOTATE_HELPER"] ?? "";
 const speechBinary = process.env["SONDINE_SPEECH_BINARY"] ?? "";
 const modelPath = process.env["SONDINE_PARAKEET_MODEL"] ?? "";
+/**
+ * The Parakeet the file is: Ultra, or v3 with
+ * SONDINE_PARAKEET_ARTIFACT=parakeet-tdt-0.6b-v3-f16 (to compare them).
+ */
+const PARAKEET =
+  PARAKEET_ARTIFACTS.find(
+    (artifact) => artifact.artifactId === process.env["SONDINE_PARAKEET_ARTIFACT"],
+  ) ?? PARAKEET_ULTRA_ARTIFACT;
 /** The helper's slots, one every `EVERY_S`; `none` is a slot this test fills with a phrase. */
 /** A ⇧ stroke first, 2 s after the helper started: the first press must draw. */
 const PLAN = (
@@ -231,12 +244,12 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
       engine = createParakeetEngine({
         speechBinary,
         artifact: {
-          artifactId: PARAKEET_ARTIFACT.artifactId,
-          version: PARAKEET_ARTIFACT.version,
+          artifactId: PARAKEET.artifactId,
+          version: PARAKEET.version,
           dir: join(modelPath, ".."),
           path: modelPath,
-          sizeBytes: PARAKEET_ARTIFACT.sizeBytes,
-          sha256: PARAKEET_ARTIFACT.sha256,
+          sizeBytes: PARAKEET.sizeBytes,
+          sha256: PARAKEET.sha256,
           licenseId: "CC-BY-4.0",
         },
       });

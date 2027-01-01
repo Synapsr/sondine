@@ -12,7 +12,10 @@ import {
 // user gets a handle that waits its turn for every load, request and unload,
 // in the order they were asked, and whose unload only lets go of the engine:
 // the worker exits once no handle holds it. A handle sees "ready" while
-// another one's request runs, and its request waits.
+// another one's request runs, and its request waits. The engine can be
+// replaced under the handles (Parakeet v3 by Ultra): the call running ends,
+// the old worker exits, and only then may the new one start, so the two are
+// never in memory together.
 
 export interface ShareOptions {
   /**
@@ -23,20 +26,45 @@ export interface ShareOptions {
   readonly first?: readonly number[];
 }
 
+export interface SharedEngine {
+  readonly handles: readonly AsrEngine[];
+  /**
+   * Puts `next` in place of the engine, before every call still waiting: the
+   * call running ends, the old engine unloads (its worker has exited when
+   * this resolves), and the calls after it go to `next`, which loads on the
+   * first one. A handle's manifest is `next`'s from then on.
+   */
+  replace(next: AsrEngine): Promise<void>;
+}
+
 export function shareEngine(
   engine: AsrEngine,
   users: number,
   options: ShareOptions = {},
 ): AsrEngine[] {
+  return [...shareReplaceableEngine(engine, users, options).handles];
+}
+
+export function shareReplaceableEngine(
+  initial: AsrEngine,
+  users: number,
+  options: ShareOptions = {},
+): SharedEngine {
+  let engine = initial;
   const first = new Set(options.first ?? []);
   const waiting: { readonly user: number; readonly start: () => void }[] = [];
   let busy = false;
   let running: number | null = null;
   const holding = new Set<number>();
 
+  /** The replacement's turn: before every user's. */
+  const REPLACE = -1;
+
   const next = () => {
     if (busy) return;
-    const index = waiting.findIndex((entry) => first.has(entry.user));
+    const replacing = waiting.findIndex((entry) => entry.user === REPLACE);
+    const index =
+      replacing === -1 ? waiting.findIndex((entry) => first.has(entry.user)) : replacing;
     const [entry] = waiting.splice(index === -1 ? 0 : index, 1);
     if (entry === undefined) return;
     busy = true;
@@ -80,10 +108,16 @@ export function shareEngine(
     });
   }
 
-  return Array.from({ length: users }, (_, user): AsrEngine => ({
-    manifest: engine.manifest,
-    capabilities: engine.capabilities,
-    resources: engine.resources,
+  const handles = Array.from({ length: users }, (_, user): AsrEngine => ({
+    get manifest() {
+      return engine.manifest;
+    },
+    get capabilities() {
+      return engine.capabilities;
+    },
+    get resources() {
+      return engine.resources;
+    },
     state(): EngineState {
       const state = engine.state();
       return state === "busy" && running !== user ? "ready" : state;
@@ -122,4 +156,14 @@ export function shareEngine(
       });
     },
   }));
+
+  return {
+    handles,
+    replace: (replacement) =>
+      inTurn(REPLACE, async () => {
+        if (engine.state() !== "absent") await engine.unload();
+        holding.clear();
+        engine = replacement;
+      }),
+  };
 }

@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { EngineError, type AsrEngine, type AsrRequest, type EngineState } from "./contract.ts";
-import { PARAKEET_CAPABILITIES, PARAKEET_MANIFEST, PARAKEET_RESOURCES } from "./parakeet.ts";
-import { shareEngine } from "./shared-engine.ts";
+import {
+  PARAKEET_CAPABILITIES,
+  PARAKEET_RESOURCES,
+  PARAKEET_ULTRA_MANIFEST,
+  PARAKEET_V3_MANIFEST,
+} from "./parakeet.ts";
+import { shareEngine, shareReplaceableEngine } from "./shared-engine.ts";
 
 /** An engine that refuses a second request while one runs, as the speech worker does. */
-function oneAtATime() {
+function oneAtATime(manifest = PARAKEET_ULTRA_MANIFEST) {
   let state: EngineState = "absent";
   const log: string[] = [];
   const pending: (() => void)[] = [];
   const engine: AsrEngine = {
-    manifest: PARAKEET_MANIFEST,
+    manifest,
     capabilities: PARAKEET_CAPABILITIES,
     resources: PARAKEET_RESOURCES,
     state: () => state,
@@ -137,5 +142,29 @@ describe("shareEngine", () => {
     await expect(waiting).rejects.toMatchObject({ code: "cancelled" });
     await finishNext();
     await running;
+  });
+
+  it("changes engine under the handles: the running request ends, the old one unloads, then the new one loads", async () => {
+    const v3 = oneAtATime(PARAKEET_V3_MANIFEST);
+    const ultra = oneAtATime(PARAKEET_ULTRA_MANIFEST);
+    const shared = shareReplaceableEngine(v3.engine, 2);
+    const [live, dictation] = shared.handles;
+    if (live === undefined || dictation === undefined) throw new Error("two handles");
+    const running = live.transcribe(request("live-1"));
+    const waiting = dictation.transcribe(request("dictation-1"));
+    const replaced = shared.replace(ultra.engine);
+    await v3.finishNext();
+    await running;
+    await replaced;
+    // Never both in memory: v3 is gone before Ultra takes a request.
+    expect(v3.engine.state()).toBe("absent");
+    expect(live.manifest.id).toBe("parakeet-ultra");
+    await ultra.finishNext();
+    await waiting;
+    expect(v3.log).toEqual(["start live-1", "end live-1", "unload"]);
+    expect(ultra.log).toEqual(["start dictation-1", "end dictation-1"]);
+    await live.unload();
+    await dictation.unload();
+    expect(ultra.engine.state()).toBe("absent");
   });
 });

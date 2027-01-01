@@ -8,7 +8,7 @@ import { buildVocabulary } from "@sondine/core";
 import { DEFAULT_DICTATION_SETTINGS } from "@sondine/db";
 import {
   PARAKEET_CAPABILITIES,
-  PARAKEET_MANIFEST,
+  PARAKEET_ULTRA_MANIFEST,
   PARAKEET_RESOURCES,
   type AsrEngine,
 } from "@sondine/engines";
@@ -45,7 +45,7 @@ const HOLD_MS = 4_100;
 
 function engine(): AsrEngine {
   return {
-    manifest: PARAKEET_MANIFEST,
+    manifest: PARAKEET_ULTRA_MANIFEST,
     capabilities: PARAKEET_CAPABILITIES,
     resources: PARAKEET_RESOURCES,
     state: () => "ready",

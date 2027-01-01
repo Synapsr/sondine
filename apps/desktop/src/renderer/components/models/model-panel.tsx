@@ -14,7 +14,7 @@ import { formatBytes } from "../../lib/bytes";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
-import { modelView, type ModelAction } from "./model-view";
+import { modelView, offered, standIn, type ModelAction } from "./model-view";
 
 // The transcription model, the same in the first run and in Settings: what
 // it is and what it needs, a copy already on this Mac, choosing a file, a
@@ -51,7 +51,10 @@ export function useModels() {
     : models;
 }
 
-/** The models of one role: the transcript's (onboarding, Settings ▸ Modèle) or near-live text's. */
+/**
+ * The models of one role: the transcript's (onboarding, Settings ▸ Modèle) or
+ * near-live text's; never one another has replaced, which its successor's card names.
+ */
 export function ModelPanel({
   role = "final",
   only,
@@ -77,8 +80,10 @@ export function ModelPanel({
   return (
     <div className="flex flex-col gap-m">
       {status.artifacts
-        .filter((artifact) =>
-          only === undefined ? artifact.role === role : only.includes(artifact.artifactId),
+        .filter(
+          (artifact) =>
+            offered(artifact) &&
+            (only === undefined ? artifact.role === role : only.includes(artifact.artifactId)),
         )
         .map((artifact) => (
           <ArtifactPanel
@@ -103,6 +108,7 @@ function ArtifactPanel({
 }) {
   const locale = getLocale();
   const view = modelView(status, artifact);
+  const previous = standIn(status, artifact);
   const size = formatBytes(artifact.sizeBytes, locale);
   const input = { artifactId: artifact.artifactId };
   const importFound = useMutation(orpc.models.import.mutationOptions());
@@ -240,6 +246,14 @@ function ArtifactPanel({
             })}
           </p>
         </div>
+        {previous === null ? null : (
+          <p className="text-body-xs">
+            {m.model_replaces({
+              name: previous.displayName,
+              size: formatBytes(previous.sizeBytes, locale),
+            })}
+          </p>
+        )}
         {view.lowMemory ? (
           <p className="flex items-start gap-xs text-body-xs">
             <WarningIcon aria-hidden className="mt-xxs shrink-0 text-cte-text-muted" />

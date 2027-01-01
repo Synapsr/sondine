@@ -49,6 +49,12 @@ export interface CatalogArtifact extends ArtifactRef {
    * `cleanup`: the dictation's cleanup on this Mac (ADR 064), from Settings ▸ Dictée.
    */
   readonly role: "final" | "live" | "journal" | "dictation" | "dicow" | "cleanup";
+  /**
+   * The artifact that takes this one's place: this one keeps working for
+   * whoever has it until that one is verified, then core erases it. It is
+   * offered to no one, neither downloaded nor imported.
+   */
+  readonly replacedBy?: string;
 }
 
 export const NEMOTRON_ARTIFACT: CatalogArtifact = {
@@ -86,8 +92,60 @@ https://huggingface.co/sakasegawa/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF
   role: "final",
 };
 
-/** Near-live text (ADR 018): small and fast, one person at a time, no speakers. */
-export const PARAKEET_ARTIFACT: CatalogArtifact = {
+/**
+ * Near-live text and Sondine's dictation (ADR 018, ADR 056): small and fast,
+ * one person at a time, no speakers. Moondream's Parakeet Ultra, v3 trained
+ * further, in speech.cpp's layout: 26.27 % tcpWER on SUMM-RE's eight meetings
+ * against v3's 31.46 % (bench/results/live-voices-2026-12-31.md, part 3).
+ */
+export const PARAKEET_ULTRA_ARTIFACT: CatalogArtifact = {
+  artifactId: "parakeet-ultra-f16",
+  // The GGUF repository's revision, shortened.
+  version: "8315d48",
+  label: "Parakeet Ultra (F16)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/Synapsr/parakeet-ultra-speech-cpp-gguf/resolve/8315d4861cda6b1f791f069ece03e4cc7c03d983/parakeet-ultra-F16.gguf",
+  sizeBytes: 1_255_370_656,
+  sha256: "100a8db398ea951350643fb9fd5798575230820765eb73d47e045758f223029a",
+  license: {
+    id: "CC-BY-4.0",
+    text: CC_BY_4_0_LICENSE,
+    sha256: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+    url: "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
+  },
+  notices: `parakeet-ultra, post-trained by Moondream from NVIDIA's parakeet-tdt-0.6b-v3.
+parakeet-tdt-0.6b-v3: Copyright (c) NVIDIA CORPORATION & AFFILIATES.
+Licensed under Creative Commons Attribution 4.0 International (LICENSE.txt).
+
+Source models: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, and
+https://huggingface.co/moondream/parakeet-ultra
+(revision 73175eb7aeb0d82f1e2a6b53b3aabc10a90bcd0b).
+Its settings, vocabulary and mel filterbank come from Sakasegawa's GGUF of
+parakeet-tdt-0.6b-v3 for speech.cpp:
+https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF
+(revision b7ed82dbfba6e63da0ef9cf5104f5fc67da44414).
+Changes made by Sondine: Moondream's weights written in speech.cpp's GGUF
+layout, F16 and F32, as speech.cpp's converter does (the gated convolution
+split in two, the batch norm folded into the depthwise convolution, the LSTM's
+two biases summed), the voice activity head left out; no weight retrained
+(apps/bench/src/asr/live-voices/ultra.py rebuilds the file byte for byte):
+https://huggingface.co/Synapsr/parakeet-ultra-speech-cpp-gguf
+(revision 8315d4861cda6b1f791f069ece03e4cc7c03d983).
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [
+    // The bench's pinned copy (apps/bench/src/asr/assets.ts).
+    "Library/Caches/sondine-bench/models/parakeet-ultra/parakeet-ultra-F16.gguf",
+  ],
+  role: "live",
+};
+
+/**
+ * Parakeet TDT 0.6B v3, the light model until 2027-01-01: it keeps writing
+ * for whoever has it until Parakeet Ultra is verified, then core erases it.
+ */
+export const PARAKEET_V3_ARTIFACT: CatalogArtifact = {
   artifactId: "parakeet-tdt-0.6b-v3-f16",
   // The upstream repository's revision, shortened.
   version: "b7ed82d",
@@ -113,12 +171,21 @@ https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF
 `,
   distribution: "user-download",
   minimumMemoryBytes: 8 * 1024 ** 3,
-  knownLocations: [
-    // The bench's pinned copy (apps/bench/src/asr/assets.ts).
-    "Library/Caches/sondine-bench/models/parakeet-tdt-0.6b-v3/parakeet-tdt-0.6B-v3-F16.gguf",
-  ],
+  // Never looked for: it is not offered any more.
+  knownLocations: [],
   role: "live",
+  replacedBy: PARAKEET_ULTRA_ARTIFACT.artifactId,
 };
+
+/** The light model's files, the one to use first: Ultra, then v3 while Ultra is not there. */
+export const PARAKEET_ARTIFACTS: readonly CatalogArtifact[] = [
+  PARAKEET_ULTRA_ARTIFACT,
+  PARAKEET_V3_ARTIFACT,
+];
+
+/** Whether `artifactId` is one of the light model's files (`PARAKEET_ARTIFACTS`). */
+export const isParakeetArtifact = (artifactId: string): boolean =>
+  PARAKEET_ARTIFACTS.some((artifact) => artifact.artifactId === artifactId);
 
 /**
  * The daily journal and commitments (ADR 028): Qwen3.5 9B, chosen on Téo's
@@ -417,7 +484,7 @@ const dicowArtifact = (
   sha256,
   license: {
     id: "CC-BY-4.0",
-    // The same text as Parakeet's, byte for byte.
+    // The same text as Parakeet Ultra's, byte for byte.
     text: CC_BY_4_0_LICENSE,
     sha256: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
     url: "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
@@ -580,7 +647,8 @@ https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF
 
 export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   NEMOTRON_ARTIFACT,
-  PARAKEET_ARTIFACT,
+  PARAKEET_ULTRA_ARTIFACT,
+  PARAKEET_V3_ARTIFACT,
   DICOW_Q8_ARTIFACT,
   DICOW_Q5_ARTIFACT,
   READABLE_MODEL_ARTIFACT,

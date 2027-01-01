@@ -23,7 +23,7 @@ import {
   createCleanupEngine,
   DICTATION_MODELS,
   dictationEngineFor,
-  PARAKEET_ARTIFACT,
+  isParakeetArtifact,
   type AsrEngine,
   type TextEngine,
 } from "@sondine/engines";
@@ -128,7 +128,8 @@ export const dictationEnginesLayer = Layer.effect(
         return cleanup.engine;
       },
       engineFor: (model) => {
-        if (model === PARAKEET_ARTIFACT.artifactId) return parakeet.dictate();
+        // v3's id too, as a setting stored before Ultra: the same worker, on Ultra once it is there.
+        if (isParakeetArtifact(model)) return parakeet.dictate();
         const installed = models.installed(model);
         if (installed === null) return null;
         const known = engines.get(model);

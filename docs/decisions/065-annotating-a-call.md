@@ -3,8 +3,10 @@
 Status: Proposed — 2026-12-16 (draft, phase 1: study and decision, no
 product code). Amended 2026-12-16 after Téo's first test: « Capturing at
 once » below replaces the toggle, the island's controls, the pause and the
-15 s buffer. Builds on ADR 024 (context added to a conversation), ADR 053
-(context through the notch), ADR 061 (calls from any app), ADR 060
+15 s buffer. Amended 2027-01-01: Parakeet Ultra reads the live words in
+place of v3 (ADR 019), every « regarde ici » still heard, no later
+(`bench/results/parakeet-ultra-2027-01-01.md`). Builds on ADR 024
+(context added to a conversation), ADR 053 (context through the notch), ADR 061 (calls from any app), ADR 060
 (shortcuts), ADR 029 (private zones), ADR 015 (audio retention), ADR 011
 (agents), ADR 010 (signing). Copies Hex's Annotate
 (`github.com/anomalyco/hex`, MIT, studied at commit `2bf034f`).
@@ -171,10 +173,10 @@ Paths are relative to Hex's repository: `cc/` is `crates/capture-core/src/`,
   `Sondine Notch.app` (sandboxed, no entitlement) and
   `Sondine Dictation.app` (unsandboxed, Carbon hot keys, TCC credited to
   Sondine.app). There is no Rust anywhere in the repository.
-- Parakeet TDT 0.6B v3 (1.25 GB, CC-BY-4.0) in the near-live text's
-  shared speech.cpp worker (ADR 019), used by near-live text and
-  dictations. ADR 028's one-heavy-model rule leaves it loaded beside
-  Nemotron or the text model.
+- Parakeet (Ultra since 2027-01-01, v3 before; 1.26 GB, CC-BY-4.0) in the
+  near-live text's shared speech.cpp worker (ADR 019), used by near-live
+  text and dictations. ADR 028's one-heavy-model rule leaves it loaded
+  beside Nemotron or the text model.
 - Words without times: the light transcription's Qwen3-ASR gives none
   (ADR 062, `words` empty), and the Cloud's relay interpolates them for now.
 

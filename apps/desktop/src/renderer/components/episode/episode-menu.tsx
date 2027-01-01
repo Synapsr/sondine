@@ -32,6 +32,7 @@ import { clock, dayTitle, timeRange } from "../../lib/labels";
 import { siteRule } from "../../lib/site-rule";
 import { m } from "../../paraglide/messages.js";
 import { usePlayer } from "../player/player-provider";
+import { redoModels } from "../models/model-view";
 import { transcriptDocument } from "./transcript-export";
 
 const exportFormats: readonly { format: TranscriptFormat; label: () => string }[] = [
@@ -509,8 +510,8 @@ export function DeleteDialog({
 
 /**
  * « Refaire ▸ » on a dictation (ADR 056): its audio transcribed again with one
- * of the dictation models installed, the current one first; the text is
- * copied.
+ * of the dictation models installed, the current one first (Parakeet v3
+ * under its own name until Ultra is there); the text is copied.
  */
 export function RedoMenu({
   episodeId,
@@ -536,16 +537,10 @@ export function RedoMenu({
       onError: (error) => toasts.add({ title: errorMessage(error) }),
     }),
   );
-  const current = status.data?.settings.model;
-  const installed = (status.data?.models ?? [])
-    .filter((model) => model.available)
-    .flatMap((model) => {
-      const artifact = models.data?.artifacts.find(
-        (entry) => entry.artifactId === model.artifactId && entry.phase === "ready",
-      );
-      return artifact === undefined ? [] : [artifact];
-    })
-    .toSorted((a, b) => Number(b.artifactId === current) - Number(a.artifactId === current));
+  const installed =
+    models.data === undefined
+      ? []
+      : redoModels(status.data?.models ?? [], models.data, status.data?.settings.model);
   if (installed.length === 0) return null;
   return (
     <>
