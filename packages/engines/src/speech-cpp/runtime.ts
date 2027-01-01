@@ -1,7 +1,8 @@
 // The speech.cpp release Sondine ships as `Contents/Helpers/Sondine Speech.app`
 // (ADR 016). apps/desktop/scripts/build-mac.mjs downloads this archive, checks
 // it, and stages its `speech` executable; the worker client checks that the
-// running worker reports `version`. Plain data, no imports: Node runs this
+// running worker reports `version`. Its library goes in `Sondine Live.app`
+// (ADR 068, scripts/live-worker.mjs). Plain data, no imports: Node runs this
 // file from the build script.
 export const SPEECH_CPP_RUNTIME = {
   name: "speech.cpp",
@@ -19,6 +20,16 @@ export const SPEECH_CPP_RUNTIME = {
   executable: {
     name: "speech",
     sha256: "e25f01cb1ee583498a6150583766890f4aca6fefed857cec1bfb2037c534a36f",
+  },
+  /** The same archive's library, which Sondine's live worker links (ADR 068). */
+  library: {
+    name: "libspeech.3.dylib",
+    sha256: "29267b6b98fc803c7525f25abdbf2e01a22f74ca7affe79a9b4f0842055d3cd2",
+  },
+  /** Its C API, for the live worker's build. */
+  header: {
+    name: "speech.h",
+    sha256: "d7d17b843d0a63ffb09d36d549ff15f9cfd78b813366448de3ec039fca38a9e4",
   },
   license: "MIT",
   /** Kept in apps/desktop/build/speech/ and shipped in the app's Resources. */

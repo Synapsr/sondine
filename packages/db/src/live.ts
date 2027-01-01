@@ -1,4 +1,5 @@
 import { transaction, type Database } from "./database";
+import { liveVoiceOf } from "./live-voice";
 import { publishAnalysis, type PublishResult, type SegmentInput, type TurnInput } from "./publish";
 import { int, str } from "./rows";
 
@@ -21,6 +22,36 @@ export function setLiveEnabled(db: Database, enabled: boolean, nowMs: number): v
     `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
   ).run(ENABLED_KEY, JSON.stringify(enabled), nowMs);
+}
+
+/** Who spoke when in an episode's live text, by the voices' numbers. */
+export function loadLiveVoiceTurns(db: Database, episodeId: number): LiveVoiceTurn[] {
+  return db
+    .statement(
+      `SELECT t.track_run_id, t.sample_start, t.sample_end, t.speaker_label FROM speaker_turns t
+       JOIN episode_analysis a ON a.run_id = t.run_id AND a.stage = 'asr_live'
+       WHERE a.episode_id = ? ORDER BY t.start_ms, t.id`,
+    )
+    .all(episodeId)
+    .flatMap((row) => {
+      const voice = liveVoiceOf(str(row, "speaker_label"));
+      if (voice === null) return [];
+      return [
+        {
+          trackRunId: int(row, "track_run_id"),
+          sampleStart: int(row, "sample_start"),
+          sampleEnd: int(row, "sample_end"),
+          voice,
+        },
+      ];
+    });
+}
+
+export interface LiveVoiceTurn {
+  readonly trackRunId: number;
+  readonly sampleStart: number;
+  readonly sampleEnd: number;
+  readonly voice: number;
 }
 
 export interface LiveEngine {
@@ -65,7 +96,10 @@ export function publishLive(db: Database, input: PublishLiveInput): PublishResul
         input.engine.engineRuntime,
         input.engine.adapterClass,
         input.engine.modelSha256,
-        JSON.stringify({ speakers: false, timestamps: true }),
+        JSON.stringify({
+          speakers: input.turns.some((turn) => liveVoiceOf(turn.speakerLabel) !== null),
+          timestamps: true,
+        }),
         input.inputHash,
         input.inputGeneration,
         input.nowMs,

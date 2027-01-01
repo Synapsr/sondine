@@ -326,7 +326,12 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
           ),
         processes:
           options.processes ??
-          workerProcessTools([config.speechBinary, config.dicowBinary, config.readableBinary]),
+          workerProcessTools([
+            config.speechBinary,
+            config.dicowBinary,
+            config.readableBinary,
+            config.liveBinary,
+          ]),
         onStatus: (analysis) =>
           state.publish((status, nowMs) => ({ ...status, analysis, updatedAtMs: nowMs })),
         onPublished: (episodeId) => {

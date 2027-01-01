@@ -934,7 +934,14 @@ export const DictationText = z.strictObject({
 export type DictationText = z.output<typeof DictationText>;
 
 /** The sentence an open episode is hearing now, transcribed again at each commit; never stored. */
-export const LivePartial = z.strictObject({ text: z.string().max(4000), atMs: WallMs }).nullable();
+export const LivePartial = z
+  .strictObject({
+    text: z.string().max(4000),
+    atMs: WallMs,
+    /** Who says it, by the label its sentences carry (ADR 068); null until that is known. */
+    speakerLabel: z.string().nullable(),
+  })
+  .nullable();
 export type LivePartial = z.output<typeof LivePartial>;
 
 /**

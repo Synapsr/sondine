@@ -627,16 +627,13 @@ export function episodeDetail(
     detail.analysis === null || !anyoneNamed(db)
       ? new Map<string, VoiceMatch>()
       : voiceMatches(db, detail.analysis.runId, evidence.known());
-  const self =
+  const guessed = loadSelfSpeakers(db, [episodeId]).get(episodeId);
+  // Near-live text names nobody: the microphone of a call is the user's, and that is all.
+  const shown =
     detail.analysis === null
-      ? null
-      : (shownSelf(
-          db,
-          detail.analysis.runId,
-          loadSelfSpeakers(db, [episodeId]).get(episodeId),
-          people,
-          matches,
-        )?.label ?? null);
+      ? guessed
+      : shownSelf(db, detail.analysis.runId, guessed, people, matches);
+  const self = detail.speakers.length === 0 ? null : (shown?.label ?? null);
   const [episode] = episodeSummaries(db, [detail.episode], nowMs, evidence);
   if (episode === undefined) return null;
   // Where the page's video was at each sentence (ADR 023).

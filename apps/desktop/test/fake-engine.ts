@@ -38,6 +38,8 @@ export interface FakeEngineOptions {
   readonly progress?: boolean;
   readonly pid?: () => number | undefined;
   readonly speakers?: boolean;
+  /** The two words fill the stretch they are heard in, rather than its first second. */
+  readonly spread?: boolean;
   /** Runs while the request is in flight, before the result returns. */
   readonly whileRunning?: () => void;
   /** Every transcription fails with this error. */
@@ -136,7 +138,7 @@ export function fakeEngine(options: FakeEngineOptions = {}): FakeEngine {
           });
         }
         transcribeOptions.onProgress?.(1);
-        const result = resultFor(request, options.speakers ?? true);
+        const result = resultFor(request, options.speakers ?? true, options.spread ?? false);
         if (options.modelLimit?.(request) !== true) return result;
         return { ...result, stop: "model_limit", segments: result.segments.slice(0, 1) };
       } finally {
@@ -153,21 +155,22 @@ export function fakeEngine(options: FakeEngineOptions = {}): FakeEngine {
 }
 
 /** One segment per stretch of non-zero audio: "Bonjour Sondine", with word times. */
-function resultFor(request: AsrRequest, speakers: boolean): AsrResult {
+function resultFor(request: AsrRequest, speakers: boolean, spread: boolean): AsrResult {
   const rate = request.sampleRate;
   const segments: AsrSegment[] = [];
   let start: number | null = null;
   const flush = (end: number) => {
     if (start === null) return;
     const startSec = start / rate;
+    const step = spread ? (end - start) / rate / SPOKEN.length : 0.6;
     segments.push({
       startSec,
       endSec: end / rate,
       text: SPOKEN.join(""),
       speaker: speakers ? segments.length % 2 : null,
       tokens: SPOKEN.map((text, index) => ({
-        startSec: startSec + index * 0.6,
-        endSec: startSec + index * 0.6 + 0.5,
+        startSec: startSec + index * step,
+        endSec: startSec + index * step + (spread ? step : 0.5),
         text,
       })),
     });

@@ -1,5 +1,6 @@
 import { transaction, type Database } from "./database";
 import { hasDeletedRanges, intersectsDeletedRange } from "./deleted-ranges";
+import { liveVoiceOf } from "./live-voice";
 import { int, oneOfValues, str } from "./rows";
 import { analysisRunStatuses, type AnalysisStage, type AnalysisState } from "./schema/enums";
 import { searchTextOf } from "./search-text";
@@ -231,7 +232,12 @@ function outputsIntersectDeletedRanges(db: Database, spans: readonly Span[]): bo
   return spans.some((span) => suspect.has(span.trackRunId) && hits(span));
 }
 
-/** One episode speaker per distinct label, ordered by first appearance. */
+/**
+ * One episode speaker per distinct label, ordered by first appearance. A
+ * voice told apart live keeps the number it was given (ADR 068): the text is
+ * published again at each sentence, and « Voix 2 » stays the same voice; the
+ * other labels are numbered after them.
+ */
 function insertSpeakers(db: Database, input: PublishAnalysisInput): Map<string, number> {
   const speakers = new Map<string, { firstMs: number; voicedMs: number }>();
   const add = (label: string, startMs: number, durationMs: number): void => {
@@ -257,8 +263,18 @@ function insertSpeakers(db: Database, input: PublishAnalysisInput): Map<string, 
   const ordered = [...speakers.entries()].toSorted(
     ([labelA, a], [labelB, b]) => a.firstMs - b.firstMs || (labelA < labelB ? -1 : 1),
   );
-  for (const [index, [label, speaker]] of ordered.entries()) {
-    const result = insert.run(input.episodeId, input.runId, label, index + 1, speaker.voicedMs);
+  const numbers = new Map(
+    input.stage === "asr_live"
+      ? ordered.flatMap(([label]) => {
+          const number = liveVoiceOf(label);
+          return number === null ? [] : [[label, number] as const];
+        })
+      : [],
+  );
+  let next = Math.max(0, ...numbers.values());
+  for (const [label, speaker] of ordered) {
+    const ordinal = numbers.get(label) ?? (next += 1);
+    const result = insert.run(input.episodeId, input.runId, label, ordinal, speaker.voicedMs);
     ids.set(label, Number(result.lastInsertRowid));
   }
   return ids;

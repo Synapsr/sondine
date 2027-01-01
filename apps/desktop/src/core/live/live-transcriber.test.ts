@@ -2,16 +2,20 @@ import type { LiveState } from "@sondine/api";
 import {
   bumpInputGeneration,
   getEpisodeDetail,
+  loadLiveVoiceTurns,
+  loadSelfSpeakers,
   publishAnalysis,
   setLiveEnabled,
 } from "@sondine/db";
 import { EngineError } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Boot, rows, scalar, tempDb, type Run, type TempDb } from "../../../test/capture-fixture";
+import { fakeDiarizer, talkReader, type FakeDiarizer, type Talk } from "../../../test/fake-diarizer";
 import { fakeEngine, regionAudioReader, type FakeEngine } from "../../../test/fake-engine";
 import { runEpisodePass } from "../episodes/episode-pass";
 import type { ReadTrackAudio } from "../audio/track-audio";
 import { LiveTranscriber, type LiveConditions } from "./live-transcriber";
+import { LiveVoices } from "./live-voices";
 
 const BOOT = Date.UTC(2026, 10, 8, 10, 0, 0);
 
@@ -25,6 +29,7 @@ let states: { state: LiveState; revision: number }[];
 let transcriber: LiveTranscriber | null;
 let clock: number;
 let reader: (() => ReadTrackAudio) | null;
+let voices: LiveVoices | null;
 
 beforeEach(() => {
   temp = tempDb();
@@ -37,6 +42,7 @@ beforeEach(() => {
   transcriber = null;
   clock = BOOT;
   reader = null;
+  voices = null;
   setLiveEnabled(temp.db, true, BOOT);
 });
 
@@ -58,6 +64,7 @@ function live(
               ...segments.map((segment): [number, string] => [episodeId, segment.text]),
             ),
         }),
+    ...(voices === null ? {} : { voices }),
     db: temp.db,
     engine: () => engine,
     readAudio: () => reader?.() ?? regionAudioReader(temp.db),
@@ -388,3 +395,228 @@ async function waitFor(condition: () => boolean): Promise<void> {
   }
   expect(condition()).toBe(true);
 }
+
+describe("near-live text with its voices", () => {
+  let diarizer: FakeDiarizer;
+  let app: Run;
+  let talks: Map<number, Talk>;
+
+  beforeEach(() => {
+    diarizer = fakeDiarizer();
+    engine = fakeEngine({ spread: true });
+    talks = new Map();
+    reader = () => talkReader(talks);
+    app = boot.run({
+      startSec: 0,
+      trackKey: "app:us.zoom.xos",
+      sourceKind: "app",
+      bundleId: "us.zoom.xos",
+    });
+    voices = tellingApart();
+  });
+
+  const tellingApart = (loaded: FakeDiarizer | null = diarizer) =>
+    new LiveVoices({
+      diarizer: () => loaded,
+      readAudio: () => talkReader(talks),
+      busy: () => false,
+      onHeard: () => undefined,
+      published: (episodeId) =>
+        loadLiveVoiceTurns(temp.db, episodeId).map((turn) => ({
+          trackRunId: turn.trackRunId,
+          from: turn.sampleStart,
+          to: turn.sampleEnd,
+          voice: turn.voice,
+        })),
+      log: { info: () => undefined, warn: () => undefined },
+      now: () => clock,
+    });
+
+  /** An open conversation of this kind, with what is imported so far. */
+  function open(context: string, importedSec: number): number {
+    runEpisodePass(temp.db, { nowMs: boot.wallMs(importedSec), fullScan: true });
+    temp.db.statement("UPDATE episodes SET context = ?").run(context);
+    // No use of the microphone by the app is recorded here: its side joins by hand.
+    temp.db.statement("UPDATE episode_regions SET episode_id = 1").run();
+    temp.db.statement("DELETE FROM episodes WHERE id > 1").run();
+    clock = boot.wallMs(importedSec);
+    return Number(scalar(temp.db, "SELECT id FROM episodes WHERE state = 'open'"));
+  }
+
+  /** One look, the voices it asks for, and the look that reads them. */
+  async function look(transcriber: LiveTranscriber): Promise<void> {
+    await transcriber.tickOnce();
+    while (await voices?.stepOnce()) /* all of it */;
+    await transcriber.tickOnce();
+  }
+
+  const spoken = (episodeId: number) => {
+    const detail = getEpisodeDetail(temp.db, episodeId);
+    const ordinals = new Map(
+      detail?.speakers.map((speaker) => [speaker.label, speaker.ordinal] as const),
+    );
+    return detail?.segments.map((segment) => [
+      Math.round((segment.startMs - BOOT) / 1000),
+      segment.speakerLabel,
+      ordinals.get(segment.speakerLabel ?? "") ?? null,
+    ]);
+  };
+
+  it("names the voices of a call's other side, and the microphone as the user's", async () => {
+    boot.chunks(app, 0, 30);
+    boot.chunks(mic, 0, 30);
+    boot.region(app, 2, 12);
+    boot.region(mic, 22, 26);
+    talks.set(app.trackRunId, [
+      [2, 6, 5],
+      [7, 12, 3],
+    ]);
+    talks.set(mic.trackRunId, [[22, 26, 0]]);
+    const episodeId = open("call", 30);
+    const transcriber = live();
+    await look(transcriber);
+    expect(spoken(episodeId)).toEqual([
+      [2, "live/v1", 1],
+      [7, "live/v2", 2],
+      [22, "live/mic", 3],
+    ]);
+    expect(loadSelfSpeakers(temp.db, [episodeId]).get(episodeId)?.label).toBe("live/mic");
+    // The microphone never goes to the diarizer.
+    expect([...diarizer.fed.values()]).toEqual([expect.closeTo(14.3, 1)]);
+    // Another mic, and a voice known already: the same people.
+    const requests = engine.requests.length;
+    boot.chunks(app, 30, 50);
+    boot.region(app, 34, 40);
+    talks.set(app.trackRunId, [...(talks.get(app.trackRunId) ?? []), [34, 40, 3]]);
+    open("call", 50);
+    await look(transcriber);
+    expect(spoken(episodeId)?.at(-1)).toEqual([34, "live/v2", 2]);
+    expect(engine.requests).toHaveLength(requests + 1);
+  });
+
+  it("tells a room's voices apart on the microphone", async () => {
+    boot.chunks(mic, 0, 30);
+    boot.region(mic, 2, 12);
+    talks.set(mic.trackRunId, [
+      [2, 6, 0],
+      [7, 12, 1],
+    ]);
+    const episodeId = open("in_person", 30);
+    await look(live());
+    expect(spoken(episodeId)).toEqual([
+      [2, "live/v1", 1],
+      [7, "live/v2", 2],
+    ]);
+  });
+
+  it("never hears a video, nor a conversation whose kind is not known", async () => {
+    boot.chunks(app, 0, 30);
+    boot.region(app, 2, 12);
+    talks.set(app.trackRunId, [[2, 12, 0]]);
+    const episodeId = open("media", 30);
+    const transcriber = live();
+    await look(transcriber);
+    expect(diarizer.fed.size).toBe(0);
+    expect(spoken(episodeId)).toEqual([[2, "app:us.zoom.xos/live/1", null]]);
+    // It turns out to be a call: what was heard is told apart too.
+    open("call", 30);
+    await look(transcriber);
+    expect(spoken(episodeId)).toEqual([[2, "live/v1", 1]]);
+    // And no more once it is a video again.
+    open("media", 30);
+    await look(transcriber);
+    expect(spoken(episodeId)).toEqual([[2, "app:us.zoom.xos/live/1", null]]);
+  });
+
+  it("writes a sentence without its voices when they do not come, then with them", async () => {
+    boot.chunks(app, 0, 30);
+    boot.region(app, 2, 12);
+    talks.set(app.trackRunId, [[2, 12, 0]]);
+    const episodeId = open("call", 30);
+    const transcriber = live();
+    await transcriber.tickOnce();
+    expect(liveText(episodeId)).toEqual([]);
+    clock += 4_000;
+    await transcriber.tickOnce();
+    expect(spoken(episodeId)).toEqual([[2, "app:us.zoom.xos/live/1", null]]);
+    await look(transcriber);
+    expect(spoken(episodeId)).toEqual([[2, "live/v1", 1]]);
+  });
+
+  it("is today's near-live text without the diarizer", async () => {
+    voices = tellingApart(null);
+    boot.chunks(app, 0, 30);
+    boot.region(app, 2, 12);
+    talks.set(app.trackRunId, [[2, 12, 0]]);
+    const episodeId = open("call", 30);
+    await live().tickOnce();
+    expect(spoken(episodeId)).toEqual([[2, "app:us.zoom.xos/live/1", null]]);
+  });
+
+  it("keeps the text and its numbers when core starts again", async () => {
+    boot.chunks(app, 0, 60);
+    boot.region(app, 2, 40);
+    talks.set(app.trackRunId, [
+      [2, 20, 5],
+      [21, 40, 3],
+    ]);
+    const episodeId = open("call", 60);
+    await look(live());
+    await transcriber?.stop();
+    // A turn of more than 15 s was read in two pieces: published, they are one turn.
+    expect(spoken(episodeId)?.map(([from]) => from)).toEqual([2, 15, 21, 35]);
+    voices = tellingApart();
+    const again = live();
+    await again.tickOnce();
+    expect(spoken(episodeId)).toEqual([
+      [2, "live/v1", 1],
+      [21, "live/v2", 2],
+    ]);
+    boot.chunks(app, 60, 80);
+    boot.region(app, 64, 70);
+    talks.set(app.trackRunId, [...(talks.get(app.trackRunId) ?? []), [64, 70, 3]]);
+    open("call", 80);
+    await look(again);
+    expect(spoken(episodeId)?.at(-1)).toEqual([64, "live/v2", 2]);
+  });
+
+  it("forgets the voices on battery, with a deletion, and while only annotating", async () => {
+    boot.chunks(app, 0, 30);
+    boot.region(app, 2, 12);
+    talks.set(app.trackRunId, [[2, 12, 0]]);
+    const episodeId = open("call", 30);
+    const transcriber = live({ demanded: new Set([episodeId]), reads: [] });
+    await look(transcriber);
+    conditions = { ...conditions, onBattery: true };
+    await transcriber.tickOnce();
+    expect(diarizer.stops).toBe(1);
+    while (await voices?.stepOnce()) /* nothing */;
+    expect(diarizer.fed.size).toBe(1);
+    conditions = { ...conditions, onBattery: false };
+    await look(transcriber);
+    deletions += 1;
+    transcriber.deleted();
+    expect(voices?.turns(episodeId)).toEqual([]);
+  });
+
+  it("says whose sentence is being said, once its voice is known", async () => {
+    boot.chunks(app, 0, 30);
+    boot.region(app, 2, null);
+    talks.set(app.trackRunId, [
+      [2, 10, 0],
+      [11, 16, 1],
+      [17, 40, 0],
+    ]);
+    const episodeId = open("call", 30);
+    const transcriber = live();
+    await look(transcriber);
+    expect(spoken(episodeId)).toEqual([
+      [2, "live/v1", 1],
+      [11, "live/v2", 2],
+    ]);
+    expect(transcriber.partial(episodeId)).toMatchObject({
+      text: "Bonjour Sondine",
+      speakerLabel: "live/v1",
+    });
+  });
+});

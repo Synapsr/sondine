@@ -367,11 +367,14 @@ export {
 } from "./usage";
 export {
   liveEnabled,
+  loadLiveVoiceTurns,
   publishLive,
   setLiveEnabled,
   type LiveEngine,
+  type LiveVoiceTurn,
   type PublishLiveInput,
 } from "./live";
+export { liveVoiceLabel, liveVoiceOf } from "./live-voice";
 export {
   callOffersEnabled,
   mutedCallApps,

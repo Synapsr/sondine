@@ -120,6 +120,7 @@ import {
   bundledVadModel,
   fakeHelperScript,
   helperExecutable,
+  liveExecutable,
   migrationsDirectory,
   notchTool,
   dictationTool,
@@ -749,6 +750,8 @@ function start(): void {
   log.info("dicow.executable", { path: dicowBinary });
   const readableBinary = readableExecutable();
   log.info("readable.executable", { path: readableBinary });
+  const liveBinary = liveExecutable();
+  log.info("live.executable", { path: liveBinary });
   // The flow lab reads a voice with its fakes (scripts/lab-fakes): no microphone, no model.
   const labVoice = flowLabRoot === undefined ? undefined : process.env["SONDINE_FLOW_LAB_VOICE"];
   const voice = labVoice === undefined ? voiceTool() : { binary: labVoice, model: "unused" };
@@ -818,6 +821,7 @@ function start(): void {
       transcribeBinary,
       dicowBinary,
       readableBinary,
+      liveBinary,
       voiceBinary: voice?.binary ?? null,
       voiceModel: voice?.model ?? null,
       aecBinary: aecTool(),

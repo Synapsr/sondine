@@ -37,6 +37,15 @@ export {
   type VoiceTurn,
 } from "./diarize.ts";
 export {
+  createLiveDiarizer,
+  MAX_PUSH_SAMPLES,
+  type Heard,
+  type LiveDiarizer,
+  type LiveDiarizerDeadlines,
+  type LiveDiarizerOptions,
+} from "./live-voices/worker.ts";
+export { LIVE_RUNTIME } from "./live-voices/runtime.ts";
+export {
   createDicowNativeEngine,
   createDicowPass,
   DICOW_NATIVE_CAPABILITIES,
