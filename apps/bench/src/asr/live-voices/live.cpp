@@ -5,6 +5,9 @@
 //   live DIARIZER ASR AUDIO.pcm [--language fr] [--every 1.0] [--ahead 0] [--longest 15] [--loops 1] [--limit S] [--fast]
 //        [--no-draft] [--diarizer-device gpu|cpu] [--chunk N] [--right N] [--fifo N] [--cache N] [--period N]
 //
+// Built with -DTRANSCRIBE=1, it also reads an ASR written `transcribe:MODEL.gguf` with transcribe.cpp, linked as
+// apps/desktop/scripts/transcribe-worker.mjs links it, its two metallibs beside the binary.
+//
 // AUDIO is 16 kHz mono s16le, `-` for stdin. SPEECH holds speech.cpp 0.9.3 (speech.h, libspeech.dylib).
 // ASR `-` runs the diarizer alone. --chunk to --period replace the diarizer's own streaming settings, in 80 ms frames.
 //   --every   seconds of new audio before an open turn is read again; 0 gives final texts only
@@ -23,6 +26,9 @@
 //     busy, CPU and GPU in seconds since the start, GPU as the driver counts it for this process
 //   {"type":"done", ...}
 #include "speech.h"
+#ifdef TRANSCRIBE
+#include "transcribe.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -32,7 +38,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -359,12 +367,62 @@ void diarize(speech_model * model, int speakers, const Options & options) {
     speech_request_free(request);
 }
 
-void read(speech_model * model, const Options & options) {
+/** A piece's text; the draft is the turn's last text, empty when it has none. */
+using Recognizer = std::function<std::string(const std::vector<float> & piece, const std::string & draft)>;
+
+Recognizer speech_recognizer(speech_model * model, const Options & options) {
     speech_model_info * info = nullptr;
     check(speech_model_get_info(model, &info), "asr");
     const bool takes_language = speech_model_info_takes(info, SPEECH_OPT_LANGUAGE) == 1;
     const bool takes_draft    = options.draft && speech_model_info_takes(info, SPEECH_OPT_DRAFT) == 1;
     speech_model_info_free(info);
+    return [=, language = options.language](const std::vector<float> & piece, const std::string & draft) {
+        speech_request * request = nullptr;
+        check(speech_request_new(model, &request), "asr");
+        check(speech_request_set_audio(request, piece.data(), piece.size(), RATE), "asr audio");
+        if (takes_language) check(speech_request_set_string(request, SPEECH_OPT_LANGUAGE, language), "asr language");
+        if (takes_draft && !draft.empty()) check(speech_request_set_string(request, SPEECH_OPT_DRAFT, draft.c_str()), "asr draft");
+        check(speech_transcribe(request), "asr");
+        const std::string text = speech_result_text(speech_request_result(request));
+        speech_request_free(request);
+        return text;
+    };
+}
+
+#ifdef TRANSCRIBE
+/** With word times, as live text asks for them, and the language, which each of its models may use or not. */
+Recognizer transcribe_recognizer(const char * path, const Options & options) {
+    transcribe_log_set([](transcribe_log_level, const char *, void *) {}, nullptr);
+    transcribe_model_load_params load;
+    transcribe_model_load_params_init(&load);
+    transcribe_session_params params;
+    transcribe_session_params_init(&params);
+    transcribe_session * session = nullptr;
+    const auto           opened  = transcribe_open(path, &load, &params, &session);
+    if (opened != TRANSCRIBE_OK) {
+        std::fprintf(stderr, "live: %s: %s\n", path, transcribe_status_string(opened));
+        std::exit(1);
+    }
+    // Freed with the recognizer, before the process ends: ggml's Metal device aborts otherwise.
+    const auto run = [owner = std::shared_ptr<transcribe_session>(session, transcribe_session_free), session, language = options.language](const std::vector<float> & piece, const std::string &) -> std::string {
+        transcribe_run_params request;
+        transcribe_run_params_init(&request);
+        request.language   = language;
+        request.timestamps = TRANSCRIBE_TIMESTAMPS_AUTO;
+        const auto status  = transcribe_run(session, piece.data(), int(piece.size()), &request);
+        if (status == TRANSCRIBE_ERR_INPUT_TOO_SHORT) return "";
+        if (status != TRANSCRIBE_OK) {
+            std::fprintf(stderr, "live: %.2f s: %s\n", double(piece.size()) / RATE, transcribe_status_string(status));
+            if (status != TRANSCRIBE_ERR_OUTPUT_TRUNCATED && status != TRANSCRIBE_ERR_OUTPUT_REPETITION) std::exit(1);
+        }
+        return transcribe_full_text(session);
+    };
+    run(std::vector<float>(size_t(2 * RATE)), "");  // the first run compiles the shaders
+    return run;
+}
+#endif
+
+void read(const Recognizer & recognize, const Options & options) {
     for (;;) {
         Turn               turn;
         bool               final = false;
@@ -400,15 +458,8 @@ void read(speech_model * model, const Options & options) {
             const size_t to   = std::min(heard_samples(), size_t(std::ceil((end + (final ? PAD : 0)) * RATE)));
             piece = between(from, to);
         }
-        const auto       before  = clock_type::now();
-        speech_request * request = nullptr;
-        check(speech_request_new(model, &request), "asr");
-        check(speech_request_set_audio(request, piece.data(), piece.size(), RATE), "asr audio");
-        if (takes_language) check(speech_request_set_string(request, SPEECH_OPT_LANGUAGE, options.language), "asr language");
-        if (takes_draft && !turn.text.empty()) check(speech_request_set_string(request, SPEECH_OPT_DRAFT, turn.text.c_str()), "asr draft");
-        check(speech_transcribe(request), "asr");
-        const std::string text = speech_result_text(speech_request_result(request));
-        speech_request_free(request);
+        const auto        before = clock_type::now();
+        const std::string text   = recognize(piece, turn.text);
         const double took = std::chrono::duration<double>(clock_type::now() - before).count();
         {
             std::lock_guard<std::mutex> hold(lock);
@@ -473,7 +524,15 @@ int main(int argc, char ** argv) {
     if (source == nullptr) { std::perror(files[2]); return 1; }
     const auto     loading  = clock_type::now();
     speech_model * diarizer = load(files[0], options.device);
-    speech_model * asr      = std::strcmp(files[1], "-") == 0 ? nullptr : load(files[1]);
+    speech_model * asr      = nullptr;
+    Recognizer     recognize;
+#ifdef TRANSCRIBE
+    if (const std::string path = files[1]; path.rfind("transcribe:", 0) == 0) recognize = transcribe_recognizer(files[1] + std::strlen("transcribe:"), options);
+#endif
+    if (!recognize && std::strcmp(files[1], "-") != 0) {
+        asr       = load(files[1]);
+        recognize = speech_recognizer(asr, options);
+    }
     speech_model_info * info = nullptr;
     check(speech_model_get_info(diarizer, &info), "diarizer");
     const int speakers = speech_model_info_speakers(info);
@@ -494,7 +553,7 @@ int main(int argc, char ** argv) {
             hold.lock();
         }
     });
-    if (asr != nullptr) read(asr, options);
+    if (recognize) read(recognize, options);
     hearing.join();
     voices.join();
     {

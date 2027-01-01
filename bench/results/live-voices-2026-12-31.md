@@ -1,9 +1,10 @@
-# Who is speaking, live: Trelis, simpler ways, and a prototype
+# Who is speaking, live: Trelis, a prototype, and a better light engine
 
 Can Sondine show each voice's text while a meeting is going on, on a 16 GB
-Mac? A study outside the app, in two parts: is Trelis's small multi-speaker
+Mac? A study outside the app, in three parts: is Trelis's small multi-speaker
 model good enough in French to be ported (2026-12-31), then a live prototype
-on the engine that won, with its cost (2027-01-01).
+on the engine that won, with its cost, then the newer light engines that could
+replace Parakeet v3 (2027-01-01).
 
 **Live voices work, without Trelis and without a port.** speech.cpp's diarizer
 and a plain engine, both as shipped, follow a meeting in real time: a word is
@@ -15,10 +16,10 @@ no drift.
 - **The diarizer costs three times less than feared**: with a step of 1.44 s
   instead of 0.72 s it takes 4 % of the GPU and 0.35 W, not 12 % and 1.06 W, for
   the same accuracy.
-- **The text engine is the choice left**: Parakeet, which live text already
-  runs, makes the whole 10 % of the GPU and 0.8 W, at 31.5 %, and slips into
-  English in 9 % of its turns. Qwen3-ASR gets 26.4 % in French, for 37 % of the
-  GPU, 3.9 W, 0.9 GB more memory and a 2.2 GB download.
+- **Parakeet Ultra should replace Parakeet v3**: 26.3 % instead of 31.5 %, for
+  the same 0.7 W and 1.4 GB, in the same speech.cpp worker, by changing one
+  file. It slips into English in 2.4 % of its turns instead of 9 %. That is
+  Qwen3-ASR's accuracy (26.4 %) at a fifth of its power.
 
 # Part 1: Trelis against plain engines
 
@@ -146,7 +147,7 @@ tried: its `clean` mode, its own language detection, another language.
 
 # Part 2: the live prototype
 
-`live.cpp`, 500 lines on speech.cpp's C API: one thread hears the sound at
+`live.cpp`, some 500 lines on speech.cpp's C API: one thread hears the sound at
 the pace it was said, one runs the diarizer, one reads the turns. A final turn goes
 first; between them, the open turn with the most unread sound is read again
 once it has 1 s more, its last text as a draft (Qwen3-ASR only). On a whole
@@ -230,7 +231,7 @@ said to the text on screen, compute included, for the words found (over
 ## Parakeet slips into English
 
 speech.cpp gives it no language to force. English words (« the », « that »,
-« yeah »…) are in 9.0 % of its turns on the eight meetings, 13.6 % of those
+« yeah »…) are in 9.0 % of its turns on the eight meetings, 12.6 % of those
 under 2 s, against 0.2 % for Qwen3-ASR told « French ». Short turns are not the
 only cause: cut as in ADR 062, 7.8 %. Counted on some twenty
 plain English words, so an order of magnitude.
@@ -271,17 +272,169 @@ Free Art License 1.3 or later, or the GFDL 1.3 or later. Kept outside the reposi
 ## What to do next
 
 If live voices go into Sondine, start with **the diarizer at 1.44 s and the
-Parakeet already running**: nothing to download for a Mac that has DiCoW, 0.35 W and
-0.2 GB more than today's live text. The price is known: 31.5 %, and some English. Qwen3-ASR
-is the better text, five points ahead and in French; at ten times the diarizer's power, it
-belongs behind a choice, on power, on 16 GB and more. The final pass (DiCoW,
-17.3 %) replaces either.
+light engine live text already runs**: 0.35 W and 0.2 GB more than today. With
+Parakeet Ultra in place of v3 (part 3), Qwen3-ASR has no accuracy left to sell
+for its power. The final pass (DiCoW, 17.3 %) replaces the live text.
 
 Before that, one check decides: the same hour beside a real video call.
+
+# Part 3: a newer light engine
+
+Same Mac, same live loop, same voices (1.44 s, queue of 40): only the model
+that reads the turns changes. The bar: 2 points better than v3, or no more
+English at no worse accuracy, without costing clearly more than v3.
+
+| Engine                         | Model, as run                    | Runtime              | Size    | License    |
+| ------------------------------ | -------------------------------- | -------------------- | ------- | ---------- |
+| Parakeet v3 (today's)          | F16                              | speech.cpp 0.9.3     | 1.26 GB | CC-BY-4.0  |
+| **Parakeet Ultra** (Moondream) | F16, converted here              | speech.cpp 0.9.3     | 1.26 GB | CC-BY-4.0  |
+| Cohere Transcribe 2 Nano       | Q8_0, told « French »            | transcribe.cpp 0.6.0 | 528 MB  | Apache-2.0 |
+| GigaAM Multilingual v2         | Q8_0, e2e RNN-T, told « French » | transcribe.cpp 0.6.0 | 828 MB  | MIT        |
+| Qwen3-ASR 1.7B                 | Q8_0, told « French »            | speech.cpp 0.9.3     | 2.18 GB | Apache-2.0 |
+
+transcribe.cpp is the build Sondine pins (`5c01a04`), unchanged.
+
+## Ultra in speech.cpp: one file
+
+speech.cpp's converter reads only NeMo's `.nemo`, a pickle, and none of the
+GGUF of Ultra found on Hugging Face is in its format (2027-01-01). Ultra is v3 trained further, so `ultra.py` takes speech.cpp's v3
+file and puts the weights of Moondream's safetensors in place of v3's, with the
+converter's own transformations. 649 weights replaced; the median cosine with v3's
+is 1.000, the lowest 0.954. Ultra's voice activity head is left out.
+
+Check: on four minutes, its texts are those of the published GGUF in
+transcribe.cpp for 79 turns of 84. So v3 needs no control there.
+
+## Accuracy
+
+Eight SUMM-RE meetings, 3,594 turns, the same for every engine:
+
+| Engine             | tcpWER      | cpWER       | Found alone | Found over someone | Invented, alone / over |
+| ------------------ | ----------- | ----------- | ----------- | ------------------ | ---------------------- |
+| Parakeet v3        | 31.46 %     | 30.59 %     | 80.7 %      | 47.1 %             | 2.5 / 2.0              |
+| **Parakeet Ultra** | **26.27 %** | **25.48 %** | 86.7 %      | 52.9 %             | 2.3 / 2.8              |
+| Nano               | 26.64 %     | 25.96 %     | 88.1 %      | 55.8 %             | 2.7 / 4.5              |
+| GigaAM v2          | 25.25 %     | 24.52 %     | 85.7 %      | 54.2 %             | 1.9 / 1.8              |
+| Qwen3-ASR          | 26.42 %     | 25.70 %     | 86.5 %      | 50.1 %             | 1.8 / 2.7              |
+
+Invented words are per 100 words said. All three beat v3 on each of the eight
+meetings, by 2.1 to 11.4 points.
+
+**Has a model learned these meetings?** SUMM-RE is public, and Ultra's card does
+not say what it was trained on. So a second test on sound newer than all five:
+the whole « Libre à vous ! » of 2026-12-15 (90 min), against the transcript April
+publishes. That text is written to be read, without hesitations or the songs, so the
+rates are high and only rank:
+
+| Engine             | WER, radio show | Turns with English |
+| ------------------ | --------------- | ------------------ |
+| Parakeet v3        | 45.8 %          | 11.2 %             |
+| **Parakeet Ultra** | 37.0 %          | 0.4 %              |
+| Nano               | 40.6 %          | 0.0 %              |
+| GigaAM v2          | 36.4 %          | 0.1 %              |
+| Qwen3-ASR          | 39.9 %          | 0.1 %              |
+
+Ultra's lead holds: 8.8 points.
+
+## What one reads
+
+On the eight meetings (`slips.py`):
+
+| Engine         | Turns with English: all, under 2 s, longer | Turns left empty | Ends with a mark | Starts with a capital | Commas per 100 words |
+| -------------- | ------------------------------------------ | ---------------- | ---------------- | --------------------- | -------------------- |
+| Parakeet v3    | 9.0 %, 12.6 %, 4.1 %                       | 268              | 84 %             | 90 %                  | 5.9                  |
+| Parakeet Ultra | 2.4 %, 3.9 %, 0.3 %                        | 174              | 90 %             | 88 %                  | 8.6                  |
+| Nano           | 0.3 %, 0.3 %, 0.3 %                        | 7                | 94 %             | 95 %                  | 10.5                 |
+| GigaAM v2      | 2.3 %, 3.6 %, 0.3 %                        | 203              | 90 %             | 100 %                 | 12.9                 |
+| Qwen3-ASR      | 0.2 %, 0.2 %, 0.2 %                        | 1                | 36 %             | 26 %                  | 2.9                  |
+
+The last three columns count the turns of five words or more.
+
+- **Ultra does not end the slips, it makes them rare**: what is left is mostly
+  « yeah » for « ouais », and four turns in 3,594 that are English sentences, against
+  twenty. v3 can also turn a whole passage into English: the radio clip read in
+  one go comes out as « And the fact that eight years after we want… », and in
+  French with Ultra.
+- **GigaAM writes « yeah » too**, although told « French ».
+- **Nano on short turns** (1,386 under 1 s): 14 words per 100 turns more than
+  were said, against 10 for v3 and 8 for Ultra, and 3 sentences out of nothing, against 2
+  and 2. On digital silence it always writes: « Voilà. » for 0.5 s, « C'est
+  un peu compliqué. » for 1 s, a repeated sentence for 10 s. The three
+  others tried on it (v3, Ultra, GigaAM) write nothing. The diarizer is what protects it here; live text has the
+  VAD only.
+- **Ultra writes « ⁇ » for a guillemet**, which its tokenizer does not have: one
+  turn in 3,594 and one in 979 on the radio. To be removed from the text.
+
+## Cost and delays
+
+`007a_ECRH`, 8 minutes in real time, provisional text on, v3 run again the same
+evening. The 1-min load was under 6 at each start; it then stayed between 2 and 5,
+but went up to 15 during Ultra's run, other programs' CPU work.
+
+| With the diarizer  | GPU time | GPU power | CPU, one core | Memory                 | On screen, median / p90 / worst | Final, median / p90 / worst | Words changed |
+| ------------------ | -------- | --------- | ------------- | ---------------------- | ------------------------------- | --------------------------- | ------------- |
+| Parakeet v3        | 9.4 %    | 0.73 W    | 4.1 %         | 1.4 GB                 | 1.6 / 2.6 / 9.0 s               | 3.6 / 6.7 / 12.1 s          | 14 %          |
+| **Parakeet Ultra** | 9.5 %    | 0.74 W    | 3.4 %         | 1.4 GB                 | 1.5 / 2.5 / 6.6 s               | 3.6 / 6.6 / 12.0 s          | 11 %          |
+| Nano               | 10.2 %   | 0.84 W    | 5.0 %         | 0.2 GB + 0.5 GB mapped | 1.5 / 2.4 / 4.9 s               | 3.6 / 6.6 / 12.1 s          | 9 %           |
+| GigaAM v2          | 10.0 %   | 0.89 W    | 11.8 %        | 0.2 GB + 0.8 GB mapped | 1.6 / 2.6 / 6.6 s               | 3.5 / 6.7 / 12.1 s          | 8 %           |
+
+transcribe.cpp maps its weights from the file, so they are in the page cache and
+not in the process's footprint (as in ADR 056). GigaAM's decoder runs on the CPU: 0.2 W more there.
+
+## What the app needs beyond the text
+
+Read in `live-transcriber.ts`, `analysis-layer.ts`, `echo.ts` and the two workers.
+Live text asks for token times, sends no language and no vocabulary, and shares
+one worker with the dictations, each waiting its turn. Token times serve the
+removal of the echo, which without them spreads the words evenly over the segment.
+
+| Engine         | Times                                               | Language                               | Worker                                             | v3's 25 languages |
+| -------------- | --------------------------------------------------- | -------------------------------------- | -------------------------------------------------- | ----------------- |
+| Parakeet Ultra | tokens, same format as v3                           | hears it, like v3                      | the same one; the dictations change engine with it | all               |
+| Nano           | words, 10 ms                                        | hears it, or told                      | transcribe.cpp's, to share with live text          | 9                 |
+| GigaAM v2      | tokens, which our worker drops: it reads words only | told, or its default; never says which | transcribe.cpp's, to share with live text          | 10                |
+
+- **Vocabulary**: none of them takes it at the recognition, v3 neither; the dictations
+  apply it to the text. Of the three GGUF in the pinned transcribe.cpp, only Ultra's takes words.
+- With Nano or GigaAM, a second worker runs beside Parakeet's, unless the dictations
+  leave Parakeet too.
+
+## The answer
+
+**Yes: Parakeet Ultra.** 5.2 points better than v3 at the same power and memory, in the same
+worker, with the same times and the same languages. Its card gives it ahead of v3 in
+each of the 25 (FLEURS, its authors' measure).
+
+- **GigaAM v2** is 1 point better still and passes the bar, but needs the
+  other worker, a word-time change, a language setting, and loses 15 languages.
+- **Nano** passes too, and is the lightest in memory, but it writes on silence, and
+  loses 16 languages.
+
+Before the swap:
+
+1. **The file.** None is published for speech.cpp. Either Sondine hosts the
+   converted file (CC-BY-4.0 allows it, with credit to NVIDIA and Moondream),
+   or speech.cpp's author publishes one, or the Parakeet worker moves to
+   transcribe.cpp, whose GGUF is published.
+2. **The dictations**, which share the model: ADR 056's bench again with Ultra.
+3. « ⁇ » removed from the text.
+
+Not measured: languages other than French, a whole hour with Ultra, a real
+microphone, beside a video call. Parakeet Redux and Fluid Speech Pro were left out.
 
 ## Reproduce
 
 `apps/bench/src/asr/live-voices/`: `rival.ts` (plain engines), `reference.py`
 (Trelis in PyTorch), `score.py`, `compare.py`; then `live.cpp` (the prototype),
-`delays.py`, `power.c` and `show.ts` (the film). Each starts with its usage. No
-text leaves them but into the folder they are given, outside the repository.
+`delays.py`, `power.c` and `show.ts` (the film); then `ultra.py` (Ultra's file
+for speech.cpp), `slips.py` (English, empty turns, punctuation) and `radio.py`
+(the show against its transcript). Each starts with its usage. No text leaves
+them but into the folder they are given, outside the repository.
+
+Part 3's models, by revision and sha256:
+
+- `moondream/parakeet-ultra@73175eb`, `model.safetensors`, `c9608f36…`; the file
+  `ultra.py` makes of it, `100a8db3…`
+- `handy-computer/parakeet-ultra-gguf@a1539be`, F16, `cd97f94f…`
+- `handy-computer/cohere-transcribe-2.0-nano-gguf@e964315`, Q8_0, `2afb16bc…`
+- `handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf@9004988`, Q8_0, `7918692c…`
