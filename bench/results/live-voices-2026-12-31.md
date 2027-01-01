@@ -300,7 +300,8 @@ speech.cpp's converter reads only NeMo's `.nemo`, a pickle, and none of the
 GGUF of Ultra found on Hugging Face is in its format (2027-01-01). Ultra is v3 trained further, so `ultra.py` takes speech.cpp's v3
 file and puts the weights of Moondream's safetensors in place of v3's, with the
 converter's own transformations. 649 weights replaced; the median cosine with v3's
-is 1.000, the lowest 0.954. Ultra's voice activity head is left out.
+is 1.000, the lowest 0.954. Ultra's voice activity head is left out. The file is now
+published (see « The answer »).
 
 Check: on four minutes, its texts are those of the published GGUF in
 transcribe.cpp for 79 turns of 84. So v3 needs no control there.
@@ -412,10 +413,10 @@ each of the 25 (FLEURS, its authors' measure).
 
 Before the swap:
 
-1. **The file.** None is published for speech.cpp. Either Sondine hosts the
-   converted file (CC-BY-4.0 allows it, with credit to NVIDIA and Moondream),
-   or speech.cpp's author publishes one, or the Parakeet worker moves to
-   transcribe.cpp, whose GGUF is published.
+1. **The file**: done. Sondine publishes the converted file, with credit to
+   NVIDIA and Moondream (CC-BY-4.0):
+   [`Synapsr/parakeet-ultra-speech-cpp-gguf`](https://huggingface.co/Synapsr/parakeet-ultra-speech-cpp-gguf)
+   at `8315d4861cda6b1f791f069ece03e4cc7c03d983`, byte for byte the one measured here.
 2. **The dictations**, which share the model: ADR 056's bench again with Ultra.
 3. « ⁇ » removed from the text.
 
