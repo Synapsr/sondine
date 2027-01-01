@@ -99,7 +99,9 @@ live text and dictation the same day.
   leaves v3 as it was. With both on disk at launch, Ultra runs and v3 is
   erased.
 - **A saved dictation model** `parakeet-tdt-0.6b-v3-f16` reads as Ultra's:
-  it dictates with Ultra once Ultra is there, with v3 until then.
+  it dictates with Ultra once Ultra is there, with v3 until then. A
+  dictation records the model that wrote it, from the engine that answered,
+  not the setting; « Refaire » names v3 until Ultra is there.
 - **« ⁇ »**: Ultra's tokenizer has no guillemet and writes SentencePiece's
   unknown piece in its place (one turn in 3,594 in the meetings). The engine
   removes it from the text, the tokens and the segments as they come out of

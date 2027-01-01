@@ -396,7 +396,7 @@
   "model_problem_too_large": "Le serveur a envoyé plus que la taille du modèle.",
   "model_ready": "Installé et vérifié.",
   "model_engine_ready_partial": "Prêt à transcrire, sans majuscules ni ponctuation pour l’instant.",
-  "model_replaces": "Plus juste que {name}, qui écrit d’ici là. Ensuite, son fichier est effacé : {size} libérés.",
+  "model_replaces": "Plus précis que {name}, qu’il remplace une fois installé ({size} libérés).",
   "model_requirements": "{size} · demande un Mac avec {memory} de mémoire · ce Mac : {mac}",
   "model_resume": "Reprendre le téléchargement ({size})",
   "model_verifying": "Vérification",

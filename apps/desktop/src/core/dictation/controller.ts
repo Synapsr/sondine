@@ -145,6 +145,8 @@ interface Current {
   readonly path: string;
   readonly settings: StoredSettings;
   readonly engine: AsrEngine;
+  /** The model that writes it, as its records and logs say: see `writer`. */
+  model: string;
   readonly session: DictationSession;
   readonly startedWallMs: number;
   /** Paused or held: nothing of it reaches the spool. */
@@ -423,6 +425,7 @@ export class DictationController {
       path,
       settings,
       engine,
+      model: writer(settings.model, engine.manifest.artifacts[0]?.artifactId ?? null),
       session,
       startedWallMs: this.#now(),
       private: false,
@@ -638,6 +641,7 @@ export class DictationController {
     try {
       const result = await current.session.finish(samples);
       clearTimeout(patience);
+      current.model = writer(current.settings.model, result.answeredBy);
       // Cancelled (⎋, its helper gone) or its time forgotten meanwhile: nothing goes out.
       if (current.dropped) {
         this.#hide(id);
@@ -647,7 +651,7 @@ export class DictationController {
       // During a pause, never a zone's hold: kept with its own file.
       const paused = current.private && current.paused && !current.held;
       this.#log("dictation.done", {
-        model: current.settings.model,
+        model: current.model,
         audioMs: result.audioMs,
         releaseToTextMs: result.releaseToTextMs,
         early: result.early,
@@ -715,7 +719,7 @@ export class DictationController {
       // Kept in Dictées with its audio, so « Transcrire » gives its text.
       const kept = this.#keepable(current);
       this.#log("dictation.failed", {
-        model: current.settings.model,
+        model: current.model,
         code: error instanceof Error ? error.name : "error",
         kept,
       });
@@ -782,7 +786,7 @@ export class DictationController {
   #tooLate(current: Current): void {
     if (current.dropped || !this.#finishing.has(current) || !this.#keepable(current)) return;
     this.#deps.cleaner?.release(current.id);
-    this.#log("dictation.late", { model: current.settings.model });
+    this.#log("dictation.late", { model: current.model });
     this.#setAside(current);
   }
 
@@ -928,7 +932,7 @@ export class DictationController {
       said: ready.said,
       cleanup: ready.cleanup,
       engineText: ready.engineText,
-      model: current.settings.model,
+      model: current.model,
       startedWallMs: current.startedWallMs,
       endedWallMs: current.endedWallMs ?? at,
       private: current.private && !ready.paused,
@@ -1023,6 +1027,7 @@ export class DictationController {
       if (current.dropped) return;
       current.session.release();
       const result = await current.session.finish(current.samples);
+      current.model = writer(current.settings.model, result.answeredBy);
       if (current.dropped) return;
       const text = dictationOutput(result.text, this.#deps.vocabulary());
       if (current.paused) {
@@ -1034,7 +1039,7 @@ export class DictationController {
     } catch (error) {
       if (!current.dropped) {
         this.#log("dictation.failed", {
-          model: current.settings.model,
+          model: current.model,
           code: error instanceof Error ? error.name : "error",
           cancelled: true,
         });
@@ -1087,7 +1092,7 @@ export class DictationController {
             pastedText: cleaned.text === text ? null : cleaned.text,
             cleanup: cleaned.cleanup,
           }),
-      model: current.settings.model,
+      model: current.model,
       appBundleId: null,
       outcome: "none",
     });
@@ -1225,7 +1230,7 @@ export class DictationController {
     const result = await session.finish(audio.length);
     const text = dictationOutput(result.text, this.#deps.vocabulary());
     this.#log("dictation.redone", {
-      model: chosen,
+      model: writer(chosen, result.answeredBy),
       audioMs: Math.round((audio.length * 1000) / SAMPLE_RATE),
       ms: result.releaseToTextMs,
     });
@@ -1395,6 +1400,18 @@ export class DictationController {
   #log(event: string, fields: Record<string, string | number | boolean | null>): void {
     this.#deps.log?.(event, fields);
   }
+}
+
+/**
+ * The model that writes a dictation `chosen` asked for, `answered` the
+ * artifact of the engine that answered: on Parakeet's shared worker, the one
+ * it holds, v3 until Ultra is there whatever the setting says (ADR 019); else
+ * `chosen`.
+ */
+function writer(chosen: string, answered: string | null): string {
+  return answered !== null && isParakeetArtifact(chosen) && isParakeetArtifact(answered)
+    ? answered
+    : chosen;
 }
 
 /** Texts said one after another, as one paste: a space between, none doubled. */

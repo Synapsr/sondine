@@ -957,7 +957,7 @@ whoever has v3, the change without a restart, v3's file erased).
 - **The default model** is `parakeet-ultra-f16`. A setting that names v3
   (`parakeet-tdt-0.6b-v3-f16`) reads as Ultra's; until Ultra is downloaded,
   v3 writes and « Modèle » names it. The chooser offers Ultra with one line:
-  more accurate than v3, which writes until then, then its file is erased.
+  more accurate than v3, which it replaces once installed, its file erased.
 - **« ⁇ »**, which Ultra writes for a guillemet, a parenthesis or a colon it
   has no token for, is removed from the text and the word times where the
   engine hands them over, with the space around it: no dictation pastes

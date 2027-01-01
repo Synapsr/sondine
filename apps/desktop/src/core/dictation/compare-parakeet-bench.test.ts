@@ -26,10 +26,14 @@ import {
   type DictationHistoryItem,
 } from "@sondine/db";
 import {
+  COHERE_TRANSCRIBE_2_ARTIFACT,
   createParakeetEngine,
+  createTranscribeEngine,
   PARAKEET_ULTRA_ARTIFACT,
   PARAKEET_V3_ARTIFACT,
+  type AsrEngine,
   type CatalogArtifact,
+  type InstalledArtifact,
 } from "@sondine/engines";
 import { describe, it } from "vitest";
 import { DATA_LAYOUT } from "../../shared/data-layout";
@@ -43,12 +47,13 @@ import { archiveDictation } from "./keep-paused";
 //   SONDINE_BENCH=1 SONDINE_COMPARE_DATA=<Sondine's data folder> \
 //   SONDINE_SPEECH_BINARY=<speech> SONDINE_PARAKEET_V3_MODEL=<v3 .gguf> \
 //   SONDINE_PARAKEET_ULTRA_MODEL=<Ultra .gguf> [SONDINE_BENCH_LIMIT=1000] [SONDINE_BENCH_JSON=<out.json>] \
+//   [SONDINE_REFERENCE_MODEL=<Cohere Transcribe 2 .gguf> SONDINE_TRANSCRIBE_BINARY=<sondine-transcribe-worker>] \
 //     pnpm --filter @sondine/desktop exec vitest run --silent=false src/core/dictation/compare-parakeet-bench.test.ts
 //
 // Sondine's data folder is only read: its database is copied into a private
 // folder (0700) and opened read only there, the copy erased once the
 // dictations are read; the audio is read from the folder's archive and spool.
-// Best with Sondine quit, on a quiet Mac: the two models run one after the
+// Best with Sondine quit, on a quiet Mac: the models run one after the
 // other, each alone, never beside each other, and the model files are
 // checked against their pinned sha256 first.
 //
@@ -57,6 +62,13 @@ import { archiveDictation } from "./keep-paused";
 // Vocabulary: v3 for most, so v3 starts ahead), the two models against each
 // other, by length (under 3 s and longer), and what each costs. fr-norm's
 // French path scores every dictation.
+//
+// The kept text was mostly written by v3, so it is no judge between them.
+// With SONDINE_REFERENCE_MODEL, Cohere Transcribe 2 (transcribe.cpp's worker,
+// ADR 056's most accurate dictation model) hears every dictation too, after
+// them and alone, and judges: each model's WER against its text, how many
+// dictations each is closer on, and the share where each writes a common
+// English word the reference does not have (`slips.py`'s list).
 //
 // A test base: SONDINE_COMPARE_MAKE=<empty folder> writes one, synthetic
 // dictations (three macOS `say` voices) with the sentence said as their
@@ -70,6 +82,10 @@ const speechBinary = process.env["SONDINE_SPEECH_BINARY"] ?? "";
 const files: Record<"v3" | "ultra", string> = {
   v3: process.env["SONDINE_PARAKEET_V3_MODEL"] ?? "",
   ultra: process.env["SONDINE_PARAKEET_ULTRA_MODEL"] ?? "",
+};
+const reference = {
+  model: process.env["SONDINE_REFERENCE_MODEL"] ?? "",
+  binary: process.env["SONDINE_TRANSCRIBE_BINARY"] ?? "",
 };
 const LIMIT = Number(process.env["SONDINE_BENCH_LIMIT"] ?? "1000");
 const RESULTS = process.env["SONDINE_BENCH_JSON"];
@@ -162,29 +178,41 @@ function audioOf(
   return total === 0 ? null : samples;
 }
 
+/** Common English words French does not have: `apps/bench/src/asr/live-voices/slips.py`'s. */
+const ENGLISH = new Set(
+  "the and that this what you your yeah they with are was have just know it's i'm don't yes what's that's we thank".split(
+    " ",
+  ),
+);
+const WORD = /[a-zà-ÿœ]+(?:'[a-z]+)?/gu;
+
+/** The words of ENGLISH in `text`, as `slips.py` reads them. */
+const englishIn = (text: string): ReadonlySet<string> =>
+  new Set(
+    (text.toLowerCase().replaceAll("’", "'").match(WORD) ?? []).filter((word) => ENGLISH.has(word)),
+  );
+
 interface Heard {
   readonly words: readonly string[];
+  readonly english: ReadonlySet<string>;
   readonly computeMs: number;
 }
 
-/** Every dictation through one model, alone, then let go of. */
-async function hear(
-  artifact: CatalogArtifact,
-  path: string,
-  all: readonly Dictation[],
-): Promise<Heard[]> {
-  const engine = createParakeetEngine({
-    speechBinary,
-    artifact: {
-      artifactId: artifact.artifactId,
-      version: artifact.version,
-      dir: join(path, ".."),
-      path,
-      sizeBytes: artifact.sizeBytes,
-      sha256: artifact.sha256,
-      licenseId: artifact.license.id,
-    },
-  });
+const installedAt = (artifact: CatalogArtifact, path: string): InstalledArtifact => ({
+  artifactId: artifact.artifactId,
+  version: artifact.version,
+  dir: join(path, ".."),
+  path,
+  sizeBytes: artifact.sizeBytes,
+  sha256: artifact.sha256,
+  licenseId: artifact.license.id,
+});
+
+const parakeet = (artifact: CatalogArtifact, path: string) =>
+  createParakeetEngine({ speechBinary, artifact: installedAt(artifact, path) });
+
+/** Every dictation through one engine, alone, then let go of. */
+async function hear(engine: AsrEngine, all: readonly Dictation[]): Promise<Heard[]> {
   try {
     await engine.load();
     const heard: Heard[] = [];
@@ -194,9 +222,13 @@ async function hear(
         samples: dictation.samples,
         sampleRate: RATE,
         speakers: false,
-        timestamps: true,
+        timestamps: false,
       });
-      heard.push({ words: frNormTokens(result.text), computeMs: result.metrics.computeMs });
+      heard.push({
+        words: frNormTokens(result.text),
+        english: englishIn(result.text),
+        computeMs: result.metrics.computeMs,
+      });
     }
     return heard;
   } finally {
@@ -211,18 +243,19 @@ const rate = (counts: readonly ErrorCounts[]) => {
 };
 
 const quantile = (values: readonly number[], share: number) => {
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.toSorted((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))] ?? 0;
 };
 
+/** The dictations by length: all, under 3 s, and from 3 s on. */
+const groupsOf = (all: readonly Dictation[]) => ({
+  all: all.map((_, index) => index),
+  short: all.flatMap((d, index) => ((d.samples.length * 1000) / RATE < SHORT_MS ? [index] : [])),
+  longer: all.flatMap((d, index) => ((d.samples.length * 1000) / RATE >= SHORT_MS ? [index] : [])),
+});
+
 function summary(all: readonly Dictation[], v3: readonly Heard[], ultra: readonly Heard[]) {
-  const groups = {
-    all: all.map((_, index) => index),
-    short: all.flatMap((d, index) => ((d.samples.length * 1000) / RATE < SHORT_MS ? [index] : [])),
-    longer: all.flatMap((d, index) =>
-      (d.samples.length * 1000) / RATE >= SHORT_MS ? [index] : [],
-    ),
-  };
+  const groups = groupsOf(all);
   const against = (heard: readonly Heard[], indexes: readonly number[]) =>
     rate(
       indexes.map((index) =>
@@ -275,6 +308,46 @@ function summary(all: readonly Dictation[], v3: readonly Heard[], ultra: readonl
   };
 }
 
+/** v3 and Ultra judged by the reference's text instead of the kept one. */
+function judged(
+  all: readonly Dictation[],
+  v3: readonly Heard[],
+  ultra: readonly Heard[],
+  judge: readonly Heard[],
+) {
+  const groups = groupsOf(all);
+  const errors = (heard: readonly Heard[], index: number) =>
+    wordErrorRate(judge[index]?.words ?? [], heard[index]?.words ?? [], { alignment: false });
+  const wer = (heard: readonly Heard[]) =>
+    Object.fromEntries(
+      Object.entries(groups).map(([name, indexes]) => [
+        name,
+        rate(indexes.map((index) => errors(heard, index))),
+      ]),
+    );
+  /** Percent of the dictations where it writes an English word the reference does not have. */
+  const slips = (heard: readonly Heard[]) =>
+    all.length === 0
+      ? null
+      : Math.round(
+          (1000 *
+            all.filter((_, index) =>
+              [...(heard[index]?.english ?? [])].some((word) => !judge[index]?.english.has(word)),
+            ).length) /
+            all.length,
+        ) / 10;
+  return {
+    model: COHERE_TRANSCRIBE_2_ARTIFACT.label,
+    empty: judge.filter((entry) => entry.words.length === 0).length,
+    werAgainstReference: { v3: wer(v3), ultra: wer(ultra) },
+    ultraCloser: all.filter((_, index) => errors(ultra, index).errors < errors(v3, index).errors)
+      .length,
+    v3Closer: all.filter((_, index) => errors(v3, index).errors < errors(ultra, index).errors)
+      .length,
+    englishNotInReferencePercent: { v3: slips(v3), ultra: slips(ultra) },
+  };
+}
+
 describe.runIf(enabled && dataDir !== "")("Parakeet v3 against Ultra on kept dictations", () => {
   it("prints numbers only", async () => {
     for (const [name, artifact] of [
@@ -285,6 +358,13 @@ describe.runIf(enabled && dataDir !== "")("Parakeet v3 against Ultra on kept dic
         throw new Error(`SONDINE_PARAKEET_${name.toUpperCase()}_MODEL is not ${artifact.label}`);
       }
     }
+    const judging = reference.model !== "";
+    if (judging) {
+      if (reference.binary === "") throw new Error("SONDINE_TRANSCRIBE_BINARY is needed too");
+      if ((await sha256Of(reference.model)) !== COHERE_TRANSCRIBE_2_ARTIFACT.sha256) {
+        throw new Error(`SONDINE_REFERENCE_MODEL is not ${COHERE_TRANSCRIBE_2_ARTIFACT.label}`);
+      }
+    }
     const copy = await privateCopy(join(dataDir, DATA_LAYOUT.database));
     let all: Dictation[];
     try {
@@ -292,9 +372,21 @@ describe.runIf(enabled && dataDir !== "")("Parakeet v3 against Ultra on kept dic
     } finally {
       copy.remove();
     }
-    const v3 = await hear(PARAKEET_V3_ARTIFACT, files.v3, all);
-    const ultra = await hear(PARAKEET_ULTRA_ARTIFACT, files.ultra, all);
-    const result = summary(all, v3, ultra);
+    const v3 = await hear(parakeet(PARAKEET_V3_ARTIFACT, files.v3), all);
+    const ultra = await hear(parakeet(PARAKEET_ULTRA_ARTIFACT, files.ultra), all);
+    const judge = judging
+      ? await hear(
+          createTranscribeEngine({
+            transcribeBinary: reference.binary,
+            artifact: installedAt(COHERE_TRANSCRIBE_2_ARTIFACT, reference.model),
+          }),
+          all,
+        )
+      : null;
+    const result = {
+      ...summary(all, v3, ultra),
+      ...(judge === null ? {} : { reference: judged(all, v3, ultra, judge) }),
+    };
     console.log(JSON.stringify(result, null, 2));
     if (RESULTS !== undefined) writeFileSync(RESULTS, `${JSON.stringify(result, null, 2)}\n`);
   }, 3_600_000);

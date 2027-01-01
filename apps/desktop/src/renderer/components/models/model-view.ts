@@ -69,6 +69,34 @@ export function standIn(
   );
 }
 
+/**
+ * What « Refaire » offers (ADR 056): each available dictation model that can
+ * write now, `current` first, asked by its own id. One not downloaded yet
+ * that another stands in for is shown under that one's name (Parakeet v3 for
+ * Ultra), as the same worker writes with it.
+ */
+export function redoModels(
+  models: readonly { readonly artifactId: string; readonly available: boolean }[],
+  status: ModelsStatus,
+  current: string | undefined,
+): { readonly artifactId: string; readonly displayName: string }[] {
+  return models
+    .filter((model) => model.available)
+    .flatMap((model) => {
+      const artifact = status.artifacts.find((entry) => entry.artifactId === model.artifactId);
+      const writes =
+        artifact === undefined
+          ? null
+          : artifact.phase === "ready"
+            ? artifact
+            : standIn(status, artifact);
+      return writes === null
+        ? []
+        : [{ artifactId: model.artifactId, displayName: writes.displayName }];
+    })
+    .toSorted((a, b) => Number(b.artifactId === current) - Number(a.artifactId === current));
+}
+
 /** The models every transcript needs (near-live text's has its own setting). */
 const finalModels = (status: ModelsStatus) =>
   status.artifacts.filter((artifact) => artifact.role === "final");

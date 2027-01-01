@@ -12,6 +12,7 @@ import {
   modelsTooBig,
   modelView,
   offered,
+  redoModels,
   standIn,
   unusedNemotron,
 } from "./model-view";
@@ -126,6 +127,28 @@ describe("a model another replaced (Parakeet v3 by Ultra)", () => {
     expect(standIn({ ...both, artifacts: [ultra, { ...v3, phase: "missing" }] }, ultra)).toBeNull();
     const ready = { ...ultra, phase: "ready" as const };
     expect(standIn({ ...both, artifacts: [ready, v3] }, ready)).toBeNull();
+  });
+
+  it("is offered by « Refaire » under its own name until its successor is ready", () => {
+    const cohere = artifact({ artifactId: "cohere", displayName: "Cohere", phase: "ready" });
+    const models = [
+      { artifactId: "parakeet-ultra-f16", available: true },
+      { artifactId: "cohere", available: true },
+      { artifactId: "absent", available: true },
+    ];
+    const v3Only = { ...both, artifacts: [ultra, { ...v3, displayName: "Parakeet v3" }, cohere] };
+    expect(redoModels(models, v3Only, "cohere")).toEqual([
+      { artifactId: "cohere", displayName: "Cohere" },
+      { artifactId: "parakeet-ultra-f16", displayName: "Parakeet v3" },
+    ]);
+    const installed = { ...ultra, displayName: "Parakeet Ultra", phase: "ready" as const };
+    expect(redoModels(models, { ...both, artifacts: [installed, cohere] }, undefined)).toEqual([
+      { artifactId: "parakeet-ultra-f16", displayName: "Parakeet Ultra" },
+      { artifactId: "cohere", displayName: "Cohere" },
+    ]);
+    expect(redoModels(models, { ...both, artifacts: [ultra, cohere] }, undefined)).toEqual([
+      { artifactId: "cohere", displayName: "Cohere" },
+    ]);
   });
 });
 

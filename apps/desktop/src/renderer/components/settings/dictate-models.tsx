@@ -339,6 +339,16 @@ function ModelAction({
   const cancel = useMutation(orpc.models.cancel.mutationOptions());
   const error = importFound.error ?? download.error ?? cancel.error;
   if (artifact === undefined) return null;
+  // Kept under its download, before and during, as on the live text card.
+  const replaces =
+    previous === null ? null : (
+      <span className="max-w-[14rem] text-body-xs text-cte-text-muted">
+        {m.model_replaces({
+          name: previous.displayName,
+          size: formatBytes(previous.sizeBytes, getLocale()),
+        })}
+      </span>
+    );
   if (!model.available) {
     return (
       <span className="text-body-s text-cte-text-muted">
@@ -364,19 +374,22 @@ function ModelAction({
     artifact.phase === "verifying"
   ) {
     return (
-      <span className="flex items-center gap-s text-body-s text-cte-text-muted">
-        {artifact.progress === null ? "…" : `${Math.round(artifact.progress * 100)} %`}
-        {artifact.phase === "downloading" ? (
-          <Button variant="ghost" onClick={() => cancel.mutate({ ...input, discard: false })}>
-            {m.settings_dictate_model_cancel()}
-          </Button>
-        ) : null}
+      <span className="flex flex-col items-start gap-xxs">
+        <span className="flex items-center gap-s text-body-s text-cte-text-muted">
+          {artifact.progress === null ? "…" : `${Math.round(artifact.progress * 100)} %`}
+          {artifact.phase === "downloading" ? (
+            <Button variant="ghost" onClick={() => cancel.mutate({ ...input, discard: false })}>
+              {m.settings_dictate_model_cancel()}
+            </Button>
+          ) : null}
+        </span>
+        {replaces}
       </span>
     );
   }
   const fromHex = artifact.found?.path.includes("/hex/models/") === true;
   return (
-    <span className="flex flex-col items-end gap-xxs">
+    <span className="flex flex-col items-start gap-xxs">
       {artifact.found === null ? (
         <Button
           variant="ghost"
@@ -396,14 +409,7 @@ function ModelAction({
           {fromHex ? m.settings_dictate_model_from_hex() : m.settings_dictate_model_import()}
         </Button>
       )}
-      {previous === null ? null : (
-        <span className="max-w-[14rem] text-end text-body-xs text-cte-text-muted">
-          {m.model_replaces({
-            name: previous.displayName,
-            size: formatBytes(previous.sizeBytes, getLocale()),
-          })}
-        </span>
-      )}
+      {replaces}
       {error === null && artifact.problem === null ? null : (
         <span role="alert" className={cn("text-body-xs text-error")}>
           {error === null ? artifact.problem?.message : errorMessage(error)}

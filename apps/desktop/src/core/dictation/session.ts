@@ -65,6 +65,12 @@ export interface SessionResult {
   readonly audioMs: number;
   /** The text is the pass started at the release: the tail held no sound. */
   readonly early: boolean;
+  /**
+   * The artifact of the engine that gave the last answer, as its manifest
+   * said then; null when none came. Parakeet's shared worker may change model
+   * under its handles (ADR 019), so it can differ from the one asked for.
+   */
+  readonly answeredBy: string | null;
 }
 
 /** A language found for a pass, undefined when none was. */
@@ -95,6 +101,7 @@ export class DictationSession {
   #guessed: string | undefined;
   /** The last read found new samples. */
   #grew = false;
+  #answeredBy: string | null = null;
   #state: "recording" | "released" | "finishing" | "done" | "cancelled" = "recording";
   /** Set at the release, once what was written by then is read. */
   #early: Promise<EarlyPass | null> | null = null;
@@ -257,6 +264,7 @@ export class DictationSession {
       pieces: this.#committed.length,
       audioMs: Math.round((end * 1000) / SAMPLE_RATE),
       early,
+      answeredBy: this.#answeredBy,
     };
   }
 
@@ -352,6 +360,8 @@ export class DictationSession {
       },
       signal === undefined ? {} : { signal },
     );
+    // Read at once: a shared worker changes model only once the one that answered has exited.
+    this.#answeredBy = this.#deps.engine.manifest.artifacts[0]?.artifactId ?? null;
     return result.text;
   }
 

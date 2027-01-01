@@ -44,6 +44,12 @@ or semicolon between two clauses; never inside a word. `fr-norm` drops it,
 so the WER above is not changed by it; the product removes it at the
 engine's output (`withoutUnknownMarks`).
 
+**Throughput** is not a result here: the other agent's work moved it more
+than the model did (Spanish at 17× real time for v3 and 44× for Ultra, the
+same 100 sentences). Compute over the 600 sentences: v3 300 s, Ultra 254 s.
+Peak memory is the same, 1.29 to 1.33 GB for both. Dictation below is the
+timing that counts, measured with the load checked before each run.
+
 ## Dictation: release to text (`latency-bench.test.ts`)
 
 Sondine's own dictation, real (the controller, its session, the shared
@@ -95,6 +101,15 @@ Both wrote the same words for 46 of the 66; Ultra was closer to what was
 said for 9, v3 for 5. Neither left one empty. Compute per dictation: median
 54 ms for v3, 52 ms for Ultra. Synthetic voices read English words the
 French way, so these rates are high for both; they rank only.
+
+On a real Sondine the kept text was mostly written by v3, which then scores
+against itself. With `SONDINE_REFERENCE_MODEL` (and
+`SONDINE_TRANSCRIBE_BINARY`), Cohere Transcribe 2 through transcribe.cpp
+hears every dictation too, last and alone, and judges instead: each model's
+WER against its text (all, short, longer), the dictations each is closer on,
+and the share where each writes a common English word the reference does
+not have (`slips.py`'s list). Not run here: neither the model nor the worker
+is on this Mac.
 
 ## Silence, noise, memory
 

@@ -13,6 +13,7 @@ import {
   PARAKEET_CAPABILITIES,
   PARAKEET_ULTRA_MANIFEST,
   PARAKEET_RESOURCES,
+  PARAKEET_V3_MANIFEST,
   type AsrEngine,
 } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -141,6 +142,38 @@ function setup(
     ...deps,
   });
   return { controller, posted, recorded, marks, keptPaused, helper, audio };
+}
+
+/** The shared worker: on v3 until Ultra is there, whatever the setting says. */
+function worker(overrides: Partial<DictationSettings> = {}) {
+  const at = { manifest: PARAKEET_V3_MANIFEST };
+  const base = engine("Bonjour.");
+  const shared: AsrEngine = {
+    ...base,
+    get manifest() {
+      return at.manifest;
+    },
+  };
+  const logs: { event: string; model: unknown }[] = [];
+  const made = setup(overrides, "", {
+    engineFor: () => shared,
+    log: (event, fields) => logs.push({ event, model: fields["model"] }),
+  });
+  return { ...made, at, logs };
+}
+
+async function dictate(
+  controller: DictationController,
+  audio: Int16Array,
+  meanwhile = () => undefined as void,
+) {
+  await controller.start(ID);
+  controller.started(ID, false);
+  controller.progress(ID, audio.length, 0.5);
+  meanwhile();
+  await controller.stop(ID);
+  await controller.stopped(ID, audio.length, true, "stop");
+  controller.delivered(ID, "pasted", NOTES);
 }
 
 describe("DictationController", () => {
@@ -368,6 +401,38 @@ describe("DictationController", () => {
     expect(await controller.redo(7, "cohere-2", part)).toEqual({ text: "Bonjour, Camille." });
     expect(used).toEqual(["cohere-2"]);
     expect(asked).toEqual([{ episodeId: 7, part }]);
+  });
+
+  describe("the model that wrote, on Parakeet's shared worker (ADR 019)", () => {
+    it("records v3 while v3 writes, though the setting says Ultra", async () => {
+      const { controller, recorded, logs, audio } = worker();
+      await dictate(controller, audio);
+      expect(recorded.map((entry) => entry.model)).toEqual(["parakeet-tdt-0.6b-v3-f16"]);
+      expect(logs.find((entry) => entry.event === "dictation.done")?.model).toBe(
+        "parakeet-tdt-0.6b-v3-f16",
+      );
+      await controller.redo(7, undefined);
+      expect(logs.find((entry) => entry.event === "dictation.redone")?.model).toBe(
+        "parakeet-tdt-0.6b-v3-f16",
+      );
+    });
+
+    it("records Ultra once the worker changed model during the dictation", async () => {
+      const { controller, recorded, logs, at, audio } = worker();
+      await dictate(controller, audio, () => {
+        at.manifest = PARAKEET_ULTRA_MANIFEST;
+      });
+      expect(recorded.map((entry) => entry.model)).toEqual(["parakeet-ultra-f16"]);
+      expect(logs.find((entry) => entry.event === "dictation.done")?.model).toBe(
+        "parakeet-ultra-f16",
+      );
+    });
+
+    it("records the model chosen when it is not Parakeet", async () => {
+      const { controller, recorded, audio } = worker({ model: "cohere" });
+      await dictate(controller, audio);
+      expect(recorded.map((entry) => entry.model)).toEqual(["cohere"]);
+    });
   });
 
   it("tells main its settings, and pastes the last text again", async () => {
