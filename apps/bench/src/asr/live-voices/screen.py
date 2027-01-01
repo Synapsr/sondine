@@ -1,6 +1,6 @@
 """How long after it is said a word is on screen, in the whole app (apps/desktop/scripts/ux/live-voices.ts).
 
-  screen.py RUN REFERENCE.json
+  screen.py RUN REFERENCE.json [SPEAKER]      one person's words only
 
 RUN holds screen.jsonl, each change of the live text, and text.json. A word of the reference (its time known) counts
 from its end to the first look that shows it among the words said around it, for those ever shown. Figures only.
@@ -34,11 +34,11 @@ def main():
     started = json.loads((run / "text.json").read_text())["startedAt"]
     looks = [json.loads(line) for line in (run / "screen.jsonl").read_text().splitlines()]
     last = (looks[-1]["at"] - started) / 1000
-    said = sorted((w[1], part) for s in reference for w in s["words"] if w[1] < last - 15 for part in words(w[2]))
+    said = sorted((w[1], part, s["speaker"]) for s in reference for w in s["words"] if w[1] < last - 15 for part in words(w[2]))
     first = {"screen": {}, "voice": {}, "final": {}}
     for look in looks:
         at = (look["at"] - started) / 1000
-        near = [i for i, (end, _) in enumerate(said) if at - LOOK_BACK < end < at]
+        near = [i for i, (end, _, _) in enumerate(said) if at - LOOK_BACK < end < at]
         shown = [(w, name, written) for name, text, saying in look["turns"] for part, written in ((text, True), (saying, False)) for w in words(part)]
         matcher = SequenceMatcher(None, [said[i][1] for i in near], [w for w, _, _ in shown], autojunk=False)
         for block in matcher.get_matching_blocks():
@@ -51,7 +51,8 @@ def main():
                     first["voice"].setdefault(i, at)
                 if written:
                     first["final"].setdefault(i, at)
-    print(json.dumps({"words": len(said), **{k: spread([at - said[i][0] for i, at in v.items()]) for k, v in first.items()}}))
+    of = {i for i, (_, _, speaker) in enumerate(said) if len(sys.argv) < 4 or speaker == sys.argv[3]}
+    print(json.dumps({"words": len(of), **{k: spread([at - said[i][0] for i, at in v.items() if i in of]) for k, v in first.items()}}))
 
 
 if __name__ == "__main__":

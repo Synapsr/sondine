@@ -87,8 +87,11 @@ export interface LiveVoicesDeps {
 const RATE = 16_000;
 /** The spool's commits are 2 s: a backlog goes in the same pieces, so others get their turn. */
 const PIECE = 2 * RATE;
-/** Silence that settles the end of a sentence at once: the diarizer trails by 1.8 s at most. */
-const FLUSH = new Int16Array(2 * RATE);
+/** Quiet that settles the end of a sentence at once: the diarizer trails by 1.8 s at most. */
+const FLUSH = 2 * RATE;
+/** The quiet looked for in the last seconds, and the loudest it may be made. */
+const QUIET = RATE / 20;
+const QUIET_MAX = 400;
 /** Read on both sides of a turn. */
 const PAD = Math.round(0.15 * RATE);
 /** What `quietest` may look back at. */
@@ -332,7 +335,7 @@ export class LiveVoices {
     }
     const samples =
       next === "flush"
-        ? FLUSH
+        ? roomQuiet(stream.recent)
         : this.deps.readAudio()?.({
             trackRunId: next.trackRunId,
             sampleStart: next.from,
@@ -563,6 +566,24 @@ export class LiveVoices {
     this.deps.log.warn("live.voices-failed", { code, retryMs: pause });
     this.deps.onHeard();
   }
+}
+
+/**
+ * What goes between two sentences: noise as faint as the quietest moment just
+ * heard. Perfect silence beside a room's noise makes the diarizer take two
+ * voices for one (bench/results/live-voices-app-2027-01-01.md).
+ */
+export function roomQuiet(recent: Int16Array): Int16Array {
+  let least = Number.POSITIVE_INFINITY;
+  for (let from = 0; from + QUIET <= recent.length; from += QUIET) {
+    let energy = 0;
+    for (const sample of recent.subarray(from, from + QUIET)) energy += sample * sample;
+    least = Math.min(least, energy / QUIET);
+  }
+  const quiet = new Int16Array(FLUSH);
+  if (!Number.isFinite(least)) return quiet;
+  const peak = Math.min(QUIET_MAX, Math.sqrt(3 * least));
+  return quiet.map(() => Math.round((2 * Math.random() - 1) * peak));
 }
 
 const nameOf = (error: unknown) => (error instanceof Error ? error.name : "unknown");

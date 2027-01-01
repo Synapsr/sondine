@@ -6,7 +6,13 @@ import {
   type FakeDiarizer,
   type Talk,
 } from "../../../test/fake-diarizer";
-import { LiveVoices, matchVoices, type VoicedExtent, type VoicedTurn } from "./live-voices";
+import {
+  LiveVoices,
+  matchVoices,
+  roomQuiet,
+  type VoicedExtent,
+  type VoicedTurn,
+} from "./live-voices";
 
 const RATE = 16_000;
 const START = Date.UTC(2027, 0, 1, 10);
@@ -271,6 +277,24 @@ describe("matching voices", () => {
     // A third of what the number said.
     expect(matchVoices([turn(0, 10, 0)], [turn(0, 30, 1)], all)).toEqual(new Map());
     expect(matchVoices([turn(0, 28, 0)], [turn(0, 30, 1)], all)).toEqual(new Map([[0, 1]]));
+  });
+});
+
+describe("the quiet between two sentences", () => {
+  const loudest = (samples: Int16Array) =>
+    samples.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+
+  it("is as faint as the quietest moment just heard", () => {
+    const recent = new Int16Array(2 * RATE).fill(8_000);
+    recent.fill(20, RATE, RATE + RATE / 10);
+    const quiet = loudest(roomQuiet(recent));
+    expect(quiet).toBeGreaterThan(20);
+    expect(quiet).toBeLessThan(40);
+  });
+
+  it("is silence after silence, and never loud", () => {
+    expect(loudest(roomQuiet(new Int16Array(RATE)))).toBe(0);
+    expect(loudest(roomQuiet(new Int16Array(RATE).fill(8_000)))).toBeLessThanOrEqual(400);
   });
 });
 

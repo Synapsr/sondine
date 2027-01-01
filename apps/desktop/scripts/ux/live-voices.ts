@@ -297,6 +297,8 @@ try {
   await collect();
   writeFileSync(join(run, "page.png"), await page.screenshot());
   if (values.shots !== undefined) {
+    await page.eval('document.querySelector("#main").scrollTo({ top: 0 })');
+    await sleep(600);
     await page.click(fr ? "Terminer" : "End");
     await page.waitFor(
       'document.querySelector("span[role=button][aria-haspopup]") !== null',

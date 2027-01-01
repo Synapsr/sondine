@@ -48,13 +48,22 @@ public final class FakeSounds: @unchecked Sendable {
         let sound = isCall ? call : mic
         let position = (seconds - begunAt) * 16_000
         let index = Int(position)
-        guard (index + 2) * 2 <= sound.count else { return 0 }
+        let count = sound.count / 2
+        guard index + 1 < count else { return 0 }
+        // A windowed sinc, not a line between two samples: that one takes 2 to 8 dB off a voice above 4 kHz.
         return sound.withUnsafeBytes { bytes in
-            let at = { (i: Int) in Float(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32_768 }
-            let part = Float(position - Double(index))
-            return at(index) * (1 - part) + at(index + 1) * part
+            var value = 0.0
+            for i in max(0, index + 1 - Self.reach)...min(count - 1, index + Self.reach) {
+                let x = Double.pi * (position - Double(i))
+                let weight = x == 0 ? 1 : sin(x) / x * (0.5 + 0.5 * cos(x / Double(Self.reach)))
+                value += weight * Double(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: i * 2, as: Int16.self)))
+            }
+            return Float(value / 32_768)
         }
     }
+
+    /// Samples looked at on each side of a moment.
+    private static let reach = 16
 }
 
 /// The real OS, which also knows the fake call's process as Zoom.
