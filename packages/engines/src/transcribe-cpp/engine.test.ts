@@ -9,7 +9,8 @@ import {
   COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
   COHERE_TRANSCRIBE_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,
-  PARAKEET_ARTIFACT,
+  PARAKEET_ULTRA_ARTIFACT,
+  PARAKEET_V3_ARTIFACT,
   WHISPER_TURBO_ARTIFACT,
   type CatalogArtifact,
 } from "../models/catalog.ts";
@@ -134,7 +135,10 @@ describe("transcribe.cpp engines", () => {
 
   it("refuses weights of another model or version", () => {
     expect(() =>
-      createTranscribeEngine({ transcribeBinary: "/x", artifact: installed(PARAKEET_ARTIFACT) }),
+      createTranscribeEngine({
+        transcribeBinary: "/x",
+        artifact: installed(PARAKEET_ULTRA_ARTIFACT),
+      }),
     ).toThrow(/not a model of transcribe\.cpp/);
     expect(() =>
       createTranscribeEngine({
@@ -148,7 +152,7 @@ describe("transcribe.cpp engines", () => {
 describe("dictation models", () => {
   it("lists Parakeet first, then the transcribe.cpp models, Cohere 03-2026 retired last", () => {
     expect(DICTATION_MODELS.map((model) => [model.artifactId, model.runtime])).toEqual([
-      [PARAKEET_ARTIFACT.artifactId, "speech.cpp"],
+      [PARAKEET_ULTRA_ARTIFACT.artifactId, "speech.cpp"],
       [COHERE_TRANSCRIBE_2_ARTIFACT.artifactId, "transcribe.cpp"],
       [NEMOTRON_STREAMING_ARTIFACT.artifactId, "transcribe.cpp"],
       [WHISPER_TURBO_ARTIFACT.artifactId, "transcribe.cpp"],
@@ -174,8 +178,10 @@ describe("dictation models", () => {
 
   it("gives Parakeet's shared handle, never a second Parakeet worker", () => {
     const { engine: parakeet } = engineFor(NEMOTRON_STREAMING_ARTIFACT);
-    expect(dictationEngineFor(PARAKEET_ARTIFACT.artifactId, { parakeet })).toBe(parakeet);
-    expect(dictationEngineFor(PARAKEET_ARTIFACT.artifactId, {})).toBeNull();
+    expect(dictationEngineFor(PARAKEET_ULTRA_ARTIFACT.artifactId, { parakeet })).toBe(parakeet);
+    expect(dictationEngineFor(PARAKEET_ULTRA_ARTIFACT.artifactId, {})).toBeNull();
+    // A setting stored before Ultra: the same handle, which runs v3 until Ultra is there.
+    expect(dictationEngineFor(PARAKEET_V3_ARTIFACT.artifactId, { parakeet })).toBe(parakeet);
   });
 
   it("builds a transcribe.cpp engine only with its worker and the verified model", () => {

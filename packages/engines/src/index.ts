@@ -74,7 +74,10 @@ export {
   MODEL_CATALOG,
   NEMOTRON_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,
-  PARAKEET_ARTIFACT,
+  PARAKEET_ARTIFACTS,
+  PARAKEET_ULTRA_ARTIFACT,
+  PARAKEET_V3_ARTIFACT,
+  isParakeetArtifact,
   READABLE_MODEL_ARTIFACT,
   READABLE_VOCABULARY_ARTIFACT,
   REMOVED_ARTIFACTS,
@@ -153,8 +156,9 @@ export {
 } from "./nemotron.ts";
 export {
   PARAKEET_CAPABILITIES,
-  PARAKEET_MANIFEST,
   PARAKEET_RESOURCES,
+  PARAKEET_ULTRA_MANIFEST,
+  PARAKEET_V3_MANIFEST,
   createParakeetEngine,
   type ParakeetEngineOptions,
 } from "./parakeet.ts";
@@ -194,7 +198,8 @@ export {
   type SpeechWorkerEngineOptions,
   type SpeechWorkerExit,
 } from "./speech-cpp/worker-engine.ts";
-export { shareEngine } from "./shared-engine.ts";
+export { shareEngine, shareReplaceableEngine, type SharedEngine } from "./shared-engine.ts";
+export { withoutUnknownMark, withoutUnknownMarks } from "./unknown-mark.ts";
 export {
   type AssistantAccount,
   type AssistantAccountKind,

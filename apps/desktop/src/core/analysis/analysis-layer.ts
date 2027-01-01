@@ -11,10 +11,8 @@ import {
   DICOW_Q8_RESOURCES,
   NEMOTRON_ARTIFACT,
   NEMOTRON_RESOURCES,
-  PARAKEET_ARTIFACT,
   READABLE_MODEL_ARTIFACT,
   READABLE_VOCABULARY_ARTIFACT,
-  shareEngine,
   type AsrEngine,
   type CatalogArtifact,
   type InstalledArtifact,
@@ -33,6 +31,7 @@ import { dictationTexts } from "../dictation/dictation-text";
 import { Journal } from "../journal/journal-layer";
 import { Models } from "../models/models-layer";
 import { CoreState } from "../status/core-state";
+import { parakeetEngines } from "./parakeet-engines";
 import { AnalysisScheduler, type AnalysisRequestOutcome, type SchedulerTiming } from "./scheduler";
 import { createSystemSignals, type IdleState, type SystemSignalsPort } from "./system-signals";
 import { workerProcessTools, type WorkerProcessTools } from "./worker-process";
@@ -161,7 +160,8 @@ export const finalEngineLayer = Layer.effect(
  * dictations' final pass (ADR 020) and Sondine's own dictation (ADR 056),
  * each through its own handle that waits its turn (`shareEngine`); Sondine's
  * dictation goes before the others, as the user waits for its text. Null
- * until Models has verified its weights.
+ * until Models has verified its weights. On Ultra, or v3 until Ultra is
+ * verified (parakeet-engines.ts).
  */
 export class ParakeetEngineProvider extends Context.Service<
   ParakeetEngineProvider,
@@ -178,21 +178,18 @@ export const parakeetEngineLayer = Layer.effect(
     const config = yield* CoreConfig;
     const models = yield* Models;
     const speechBinary = config.speechBinary;
-    let shared: { readonly path: string; readonly handles: readonly AsrEngine[] } | null = null;
-    const handle = (index: number): AsrEngine | null => {
-      if (speechBinary === null) return null;
-      const installed = models.installed(PARAKEET_ARTIFACT.artifactId);
-      if (installed === null) return shared?.handles[index] ?? null;
-      if (shared?.path !== installed.path) {
-        const engine = createParakeetEngine({ speechBinary, artifact: installed });
-        shared = { path: installed.path, handles: shareEngine(engine, 3, { first: [2] }) };
-      }
-      return shared.handles[index] ?? null;
-    };
+    const engines = parakeetEngines({
+      models,
+      create:
+        speechBinary === null
+          ? null
+          : (artifact) => createParakeetEngine({ speechBinary, artifact }),
+      log,
+    });
     return ParakeetEngineProvider.of({
-      live: () => handle(0),
-      dictation: () => handle(1),
-      dictate: () => handle(2),
+      live: engines.live,
+      dictation: engines.dictation,
+      dictate: engines.dictate,
     });
   }),
 );

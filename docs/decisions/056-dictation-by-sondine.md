@@ -19,7 +19,8 @@ the transcript stays what was said, what was pasted is kept beside it.
 Amended 2026-12-25: a dictation is never lost to a late helper or a failing
 engine, its path runs at the user's priority while it lasts, only ⎋ held
 cancels one under way, and « Copier » follows every text of Dictées
-(« Never lost, at once », below).
+(« Never lost, at once », below). Amended 2027-01-01: Parakeet Ultra in
+place of Parakeet v3 (« Parakeet Ultra », below; ADR 019).
 
 ## Context
 
@@ -243,9 +244,10 @@ click:
 
 ### The engines
 
-- **Parakeet TDT 0.6B v3** (speech.cpp, F16, already the dictations' and
-  near-live text's model) by default, on the worker it already shares
-  (`shareEngine`), through its own handle, ahead of any queued request.
+- **Parakeet** (speech.cpp, F16, already the dictations' and near-live
+  text's model; Ultra since 2027-01-01, v3 before: « Parakeet Ultra »,
+  below) by default, on the worker it already shares (`shareEngine`),
+  through its own handle, ahead of any queued request.
 - **On demand**, on a new runtime: **transcribe.cpp** (MIT,
   `anomalyco/transcribe.cpp@5c01a04`, 0.6.0, the revision Hex ships), built from
   source by the build script and staged as `Sondine Transcribe.app`
@@ -945,6 +947,28 @@ the first had vanished. On Téo's Mac one dictation in eight starts less than
 helper starts one on its own: a paste core sent a few milliseconds before a
 press reaches the helper just after it. That window was there before and is
 not widened.
+
+## Parakeet Ultra (amended 2027-01-01)
+
+Parakeet Ultra takes v3's place on the same shared worker, for live text and
+dictation at once (ADR 019, « Parakeet Ultra »: the file, the offer to
+whoever has v3, the change without a restart, v3's file erased).
+
+- **The default model** is `parakeet-ultra-f16`. A setting that names v3
+  (`parakeet-tdt-0.6b-v3-f16`) reads as Ultra's; until Ultra is downloaded,
+  v3 writes and « Modèle » names it. The chooser offers Ultra with one line:
+  more accurate than v3, which writes until then, then its file is erased.
+- **« ⁇ »**, which Ultra writes for a guillemet, a parenthesis or a colon it
+  has no token for, is removed from the text and the word times where the
+  engine hands them over, with the space around it: no dictation pastes
+  one.
+- **Measured** (`bench/results/parakeet-ultra-2027-01-01.md`): release to
+  text the same as v3's (128–381 ms median over clips of 3 to 17 s, at most
+  2 % apart, silent or over noise); `waitMs` 170, from 131 and 215 ms request
+  to text on clips of 7 and 12 s; on short dictations under 3 s 14.4 % WER
+  against v3's 16.7 %, on French with English words 13.6 % against 15.9 %
+  (synthetic voices); nothing written on silence or faint noise; the same
+  1.3 GB.
 
 ## Consequences
 

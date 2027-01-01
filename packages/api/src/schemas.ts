@@ -2472,6 +2472,12 @@ export const ModelArtifactStatus = z.strictObject({
   problem: ModelProblem.nullable(),
   /** The license to show before a download or import, with its upstream page at the pinned revision. */
   license: z.strictObject({ name: z.string(), url: z.url() }),
+  /**
+   * The artifact that takes this one's place (Parakeet v3 → Ultra): this one
+   * works until that one is verified, then core erases it; it is offered to
+   * no one. Null for the others.
+   */
+  replacedBy: z.string().nullable(),
 });
 export type ModelArtifactStatus = z.output<typeof ModelArtifactStatus>;
 

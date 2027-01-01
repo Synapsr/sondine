@@ -38,7 +38,7 @@ const summary: BackupSummary = {
     firstEpisodeAtMs: null,
     lastEpisodeAtMs: null,
   },
-  models: ["parakeet-tdt"],
+  models: ["parakeet-ultra"],
   bytes: 0,
 };
 

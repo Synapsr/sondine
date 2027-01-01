@@ -10,6 +10,7 @@ import { formatBytes } from "../../lib/bytes";
 import { getLocale } from "../../paraglide/runtime.js";
 import { m } from "../../paraglide/messages.js";
 import { useModels } from "../models/model-panel";
+import { standIn } from "../models/model-view";
 
 // The dictation's model (ADR 056), as Hex chooses it: for the language the
 // user speaks, the models that speak it side by side, the recommended one
@@ -81,6 +82,13 @@ export function ModelChooser({
   const artifacts = models.data?.artifacts ?? [];
   const artifactOf = (model: Model) =>
     artifacts.find((artifact) => artifact.artifactId === model.artifactId);
+  /** The model it replaces, which writes until it is downloaded (Parakeet v3 for Ultra). */
+  const standInOf = (model: Model) => {
+    const artifact = artifactOf(model);
+    return models.data === undefined || artifact === undefined
+      ? null
+      : standIn(models.data, artifact);
+  };
   const language = status.settings.language;
   const current = status.models.find((model) => model.artifactId === status.settings.model);
   const fitting = status.models.filter((model) => speaks(model, language));
@@ -98,6 +106,7 @@ export function ModelChooser({
     <ModelAction
       model={model}
       artifact={artifactOf(model)}
+      previous={standInOf(model)}
       used={model.artifactId === status.settings.model}
       onUse={() => onUse(model.artifactId)}
     />
@@ -111,9 +120,10 @@ export function ModelChooser({
       }}
     >
       <Button variant="ghost" onClick={() => setOpen(true)}>
+        {/* The model that writes: v3 until Ultra is downloaded. */}
         {current === undefined
           ? status.settings.model
-          : (artifactOf(current)?.displayName ?? current.artifactId)}
+          : ((standInOf(current) ?? artifactOf(current))?.displayName ?? current.artifactId)}
         <ChevronRightIcon />
       </Button>
       <DialogPopup className="w-[min(48rem,calc(100vw-var(--space-xl)))]">
@@ -307,16 +317,19 @@ function AllModels({
 
 /**
  * In use, Use, or how to get it: from Hex's folder (a clone), another file
- * found on the Mac, or a download; its progress while it goes.
+ * found on the Mac, or a download; its progress while it goes. A model that
+ * replaces one still installed says so under its download (`previous`).
  */
 function ModelAction({
   model,
   artifact,
+  previous,
   used,
   onUse,
 }: {
   model: Model;
   artifact: ModelArtifactStatus | undefined;
+  previous: ModelArtifactStatus | null;
   used: boolean;
   onUse: () => void;
 }) {
@@ -382,6 +395,14 @@ function ModelAction({
         >
           {fromHex ? m.settings_dictate_model_from_hex() : m.settings_dictate_model_import()}
         </Button>
+      )}
+      {previous === null ? null : (
+        <span className="max-w-[14rem] text-end text-body-xs text-cte-text-muted">
+          {m.model_replaces({
+            name: previous.displayName,
+            size: formatBytes(previous.sizeBytes, getLocale()),
+          })}
+        </span>
       )}
       {error === null && artifact.problem === null ? null : (
         <span role="alert" className={cn("text-body-xs text-error")}>

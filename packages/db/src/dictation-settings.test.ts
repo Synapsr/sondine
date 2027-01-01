@@ -33,8 +33,17 @@ describe("Sondine's own dictation settings", () => {
       mode: "hold-or-double-tap",
       pasteLast: null,
       shortcuts: [{ kind: "chord", keyCode: 49, modifiers: ["control", "option"] }],
-      model: "parakeet-tdt-0.6b-v3-f16",
+      model: "parakeet-ultra-f16",
     });
+  });
+
+  it("read Parakeet v3, which Ultra replaced, as Ultra", () => {
+    expect(parseDictationSettings({ model: "parakeet-tdt-0.6b-v3-f16" }).model).toBe(
+      "parakeet-ultra-f16",
+    );
+    expect(parseDictationSettings({ model: "whisper-large-v3-turbo-q8" }).model).toBe(
+      "whisper-large-v3-turbo-q8",
+    );
   });
 
   it("store what the user chose, and read anything else as the default", () => {
@@ -196,7 +205,7 @@ describe("Sondine's own dictations", () => {
       endedWallMs: t0 + 3_000,
       engineText: "Bonjour",
       text: "Bonjour.",
-      model: "parakeet-tdt-0.6b-v3-f16",
+      model: "parakeet-ultra-f16",
       appBundleId: "com.apple.Notes",
       outcome: "pasted" as const,
     };

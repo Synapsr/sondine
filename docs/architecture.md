@@ -502,7 +502,7 @@ reference configuration, labelled in Settings:
 | VAD               | Silero v6.2 (ONNX Runtime CPU) behind the energy gate                                                                                                                                                            |
 | ASR + diarization | **Nemotron 3.5 Transcribe 30B IQ4_NL** through a resident `speech.cpp worker`: text, native speakers, and word timestamps in one pass                                                                            |
 | Speaker embedding | WeSpeaker ResNet34-LM on Core ML (`sondine-voice`): links one person's voices within a transcript, suggests names (§8)                                                                                           |
-| Near-live ASR     | Parakeet TDT 0.6B v3 in its own speech.cpp worker, on finished speech every 2 s (ADR 019)                                                                                                                        |
+| Near-live ASR     | Parakeet Ultra in its own speech.cpp worker, on finished speech every 2 s (ADR 019)                                                                                                                              |
 | DiCoW on this Mac | The first run's default on every Mac (ADR 067): speech.cpp's Nemotron diarizer once, then DiCoW v3.3 large (Q8 from 16 GB, Q5 below) in `sondine-dicow-worker`, given the turns, then `sondine-readable`'s marks |
 
 Nemotron 3.5 Transcribe 30B is the only engine Téo has seen diarize French

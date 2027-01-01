@@ -50,6 +50,25 @@ function idleActions(artifact: ModelArtifactStatus): ModelAction[] {
   return ["download", "pick"];
 }
 
+/** The artifacts offered: not one another has replaced (Parakeet v3 by Ultra). */
+export const offered = (artifact: ModelArtifactStatus): boolean => artifact.replacedBy === null;
+
+/**
+ * The installed artifact `artifact` replaces, which still writes while
+ * `artifact` is not ready (Parakeet v3 for Ultra); null otherwise.
+ */
+export function standIn(
+  status: ModelsStatus,
+  artifact: ModelArtifactStatus,
+): ModelArtifactStatus | null {
+  if (artifact.phase === "ready") return null;
+  return (
+    status.artifacts.find(
+      (other) => other.replacedBy === artifact.artifactId && other.phase === "ready",
+    ) ?? null
+  );
+}
+
 /** The models every transcript needs (near-live text's has its own setting). */
 const finalModels = (status: ModelsStatus) =>
   status.artifacts.filter((artifact) => artifact.role === "final");

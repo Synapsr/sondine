@@ -11,7 +11,7 @@ import {
 } from "@sondine/db";
 import {
   PARAKEET_CAPABILITIES,
-  PARAKEET_MANIFEST,
+  PARAKEET_ULTRA_MANIFEST,
   PARAKEET_RESOURCES,
   type AsrEngine,
 } from "@sondine/engines";
@@ -28,7 +28,7 @@ const MAIL = "com.apple.mail";
 
 function engine(text: string): AsrEngine {
   return {
-    manifest: PARAKEET_MANIFEST,
+    manifest: PARAKEET_ULTRA_MANIFEST,
     capabilities: PARAKEET_CAPABILITIES,
     resources: PARAKEET_RESOURCES,
     state: () => "ready",
@@ -120,7 +120,7 @@ function setup(
     engineFor: () => engine(text),
     models: () => [
       {
-        artifactId: "parakeet-tdt-0.6b-v3-f16",
+        artifactId: "parakeet-ultra-f16",
         runtime: "speech.cpp",
         available: true,
         languages: ["fr", "en"],

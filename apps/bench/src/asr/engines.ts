@@ -46,14 +46,18 @@ interface ProbeSpec {
 
 // Languages and limits from speech.cpp's model table at the pinned revision;
 // peaks are rough until the bench measures them.
+const PARAKEET: ProbeSpec = {
+  languages: "bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk".split(
+    " ",
+  ),
+  maxRequestSeconds: 10 * 60,
+  peakBytesBase: 2_000_000_000,
+};
+
 const PROBES: Record<ProbeId, ProbeSpec> = {
-  "parakeet-tdt-0.6b-v3": {
-    languages: "bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk".split(
-      " ",
-    ),
-    maxRequestSeconds: 10 * 60,
-    peakBytesBase: 2_000_000_000,
-  },
+  "parakeet-tdt-0.6b-v3": PARAKEET,
+  // v3 trained further: the same layers, vocabulary and languages.
+  "parakeet-ultra": PARAKEET,
   "qwen3-asr-1.7b": {
     languages: ["fr", "en"],
     maxRequestSeconds: 20 * 60,

@@ -128,16 +128,21 @@ architecture §5; once M0 measurements replace them (measured value plus
 ## Transcription (`asr`)
 
 M1 step 3 compares Nemotron 3.5 Transcribe 30B (the baseline, through the
-product adapter and the app's own sandboxed worker) with Parakeet TDT 0.6B v3
+product adapter and the app's own sandboxed worker) with Parakeet Ultra (the
+product's live and dictation model), Parakeet TDT 0.6B v3 (the one it replaced)
 and Qwen3-ASR 1.7B and 0.6B, all on the pinned speech.cpp runtime. Corpora,
 weights and the speech executable are pinned (revision, size, sha256) and kept
 in `~/Library/Caches/sondine-bench`; results go to `bench/results/local/`.
 
 ```bash
 node apps/bench/src/cli.ts asr fetch --corpus fleurs-fr,fleurs-en --size 100
-node apps/bench/src/cli.ts asr run --engine parakeet-tdt-0.6b-v3 --corpus fleurs-fr
+node apps/bench/src/cli.ts asr run --engine parakeet-ultra --corpus fleurs-fr
 node apps/bench/src/cli.ts asr report bench/results/local/asr-*.json
 ```
+
+FLEURS also has `fleurs-es`, `fleurs-de`, `fleurs-it` and `fleurs-pt` (Latin
+American Spanish and Brazilian Portuguese, the only ones it has), scored with
+`fr-norm`'s English path: the French one would rewrite their words.
 
 Each item goes as the product sends audio (no language hint; Nemotron with
 speakers and timestamps, the challengers text only) and is scored with
@@ -174,7 +179,7 @@ HTTP, nothing kept but the PCM, about 1.3 GB):
 cd apps/bench/src/asr/summre && uv run --no-project --with pyarrow==21.0.0 \
   --with "fsspec[http]==2025.9.0" --with aiohttp==3.12.15 --with numpy==2.3.3 \
   python -I prepare.py ~/Library/Caches/sondine-bench
-node apps/bench/src/cli.ts asr meetings --engine parakeet-tdt-0.6b-v3
+node apps/bench/src/cli.ts asr meetings --engine parakeet-ultra
 ```
 
 On a slow link, name meetings after the cache path to prepare only those
@@ -215,7 +220,7 @@ hf download predict-woo/Nemotron-3-Diarization-CoreML --revision 593ff026dde36ce
 node apps/bench/src/cli.ts asr diarize --diarizer coreml-ane   # also sortformer-offline, sortformer-low-latency
 node apps/bench/src/cli.ts asr diarized --engine qwen3-asr-1.7b --pass regions
 node apps/bench/src/cli.ts asr diarized --engine qwen3-asr-1.7b --pass split --diarizer coreml-ane   # or sortformer-offline
-node apps/bench/src/cli.ts asr diarized --engine parakeet-tdt-0.6b-v3 --pass timed
+node apps/bench/src/cli.ts asr diarized --engine parakeet-ultra --pass timed
 node apps/bench/src/cli.ts asr diarization-report
 ```
 

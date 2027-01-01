@@ -12,8 +12,8 @@
 // Models are never downloaded by this script. The lab's home sees, read only:
 // - `~/Library/Application Support/hex/models`, so Settings offers « Reprendre
 //   de Hex » for the files Hex keeps (the import clones them, `cp -c`);
-// - the Parakeet file of the user's Sondine, where the Hugging Face cache would
-//   hold it, so Settings offers its import (a clone too).
+// - the Parakeet Ultra file of the user's Sondine, where the Hugging Face cache
+//   would hold it, so Settings offers its import (a clone too).
 // SONDINE_SPEECH_BINARY and SONDINE_TRANSCRIBE_BINARY name the workers when
 // the build has not staged them. SONDINE_LAB_DEBUG_PORT opens DevTools' port.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -50,11 +50,11 @@ const see = (target, link) => {
 const support = (base) => join(base, "Library", "Application Support");
 see(join(support(realHome), "hex", "models"), join(support(home), "hex", "models"));
 see(
-  join(support(realHome), "Sondine", "models", "parakeet-tdt-0.6b-v3-f16", "b7ed82d", "model.gguf"),
+  join(support(realHome), "Sondine", "models", "parakeet-ultra-f16", "8315d48", "model.gguf"),
   join(
     home,
-    ".cache/huggingface/hub/models--sakasegawa--parakeet-tdt-0.6b-v3-GGUF/snapshots",
-    "b7ed82dbfba6e63da0ef9cf5104f5fc67da44414/parakeet-tdt-0.6B-v3-F16.gguf",
+    ".cache/huggingface/hub/models--Synapsr--parakeet-ultra-speech-cpp-gguf/snapshots",
+    "8315d4861cda6b1f791f069ece03e4cc7c03d983/parakeet-ultra-F16.gguf",
   ),
 );
 

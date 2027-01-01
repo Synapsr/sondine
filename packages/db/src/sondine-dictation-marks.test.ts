@@ -85,7 +85,7 @@ describe("a dictation kept during a pause", () => {
         endedWallMs: t0 + 3_000,
         engineText: "bonjour camille",
         text: "Bonjour Camille.",
-        model: "parakeet-tdt-0.6b-v3-f16",
+        model: "parakeet-ultra-f16",
         appBundleId: null,
         outcome: "none",
       },

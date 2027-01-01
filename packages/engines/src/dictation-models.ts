@@ -1,5 +1,9 @@
 import type { AsrEngine } from "./contract.ts";
-import { PARAKEET_ARTIFACT, type CatalogArtifact } from "./models/catalog.ts";
+import {
+  isParakeetArtifact,
+  PARAKEET_ULTRA_ARTIFACT,
+  type CatalogArtifact,
+} from "./models/catalog.ts";
 import type { InstalledArtifact } from "./models/store.ts";
 import { PARAKEET_CAPABILITIES } from "./parakeet.ts";
 import { SPEECH_CPP_RUNTIME } from "./speech-cpp/runtime.ts";
@@ -7,10 +11,11 @@ import type { SpeechWorkerDeadlines, SpeechWorkerExit } from "./speech-cpp/worke
 import { TRANSCRIBE_MODELS, createTranscribeEngine } from "./transcribe-cpp/engine.ts";
 import { TRANSCRIBE_CPP_RUNTIME } from "./transcribe-cpp/runtime.ts";
 
-// The models Sondine's dictation offers (ADR 056 "The engines"): Parakeet by
-// default, on the speech.cpp worker near-live text already shares, and the
-// others on demand on transcribe.cpp. The dictation code picks one by artifact id
-// and gets an AsrEngine; it knows none of them by name.
+// The models Sondine's dictation offers (ADR 056 "The engines"): Parakeet
+// Ultra by default, on the speech.cpp worker near-live text already shares
+// (v3 writes there until Ultra is downloaded), and the others on demand on
+// transcribe.cpp. The dictation code picks one by artifact id and gets an
+// AsrEngine; it knows none of them by name.
 
 export type DictationHighlight =
   | "hears-language"
@@ -80,10 +85,11 @@ interface Traits {
  * is best at: Cohere Transcribe 2 has the fewest wrong words of the open
  * models on the Open ASR Leaderboard, Nemotron streams, Whisper takes 99
  * languages, Cohere Transcribe 2 Nano is the smallest file. Cohere's waits:
- * bench/results/dictation-cohere-2-2026-12-08.md.
+ * bench/results/dictation-cohere-2-2026-12-08.md; Parakeet Ultra's:
+ * parakeet-ultra-2027-01-01.md.
  */
 const TRAITS: Readonly<Record<string, Traits>> = {
-  [PARAKEET_ARTIFACT.artifactId]: { waitMs: 160, highlight: "hears-language" },
+  [PARAKEET_ULTRA_ARTIFACT.artifactId]: { waitMs: 170, highlight: "hears-language" },
   "cohere-transcribe-2.0-q8": { waitMs: 230, highlight: "fewest-errors" },
   "nemotron-3.5-asr-streaming-0.6b-q8": { waitMs: 50, highlight: "writes-while-speaking" },
   "whisper-large-v3-turbo-q8": { waitMs: 950, highlight: "most-languages" },
@@ -97,11 +103,11 @@ const traitsOf = (artifactId: string): Traits =>
 /** The default first, then the on-demand models in the order ADR 056 lists them. */
 export const DICTATION_MODELS: readonly DictationModel[] = [
   entry(
-    PARAKEET_ARTIFACT,
+    PARAKEET_ULTRA_ARTIFACT,
     "speech.cpp",
     PARAKEET_CAPABILITIES.languages,
     true,
-    traitsOf(PARAKEET_ARTIFACT.artifactId),
+    traitsOf(PARAKEET_ULTRA_ARTIFACT.artifactId),
   ),
   ...TRANSCRIBE_MODELS.map((model) =>
     entry(
@@ -114,12 +120,13 @@ export const DICTATION_MODELS: readonly DictationModel[] = [
   ),
 ];
 
-export const DEFAULT_DICTATION_MODEL = PARAKEET_ARTIFACT.artifactId;
+export const DEFAULT_DICTATION_MODEL = PARAKEET_ULTRA_ARTIFACT.artifactId;
 
 export interface DictationEngineDeps {
   /**
    * Parakeet's dictation handle on the engine near-live text shares
-   * (`shareEngine`): Parakeet never gets a second worker.
+   * (`shareEngine`), on Ultra or on v3 until Ultra is there: Parakeet never
+   * gets a second worker.
    */
   readonly parakeet?: AsrEngine | null;
   /** Sondine Transcribe.app's worker; null when it is not there (a build without it). */
@@ -139,7 +146,8 @@ export function dictationEngineFor(
   artifactId: string,
   deps: DictationEngineDeps,
 ): AsrEngine | null {
-  if (artifactId === PARAKEET_ARTIFACT.artifactId) return deps.parakeet ?? null;
+  // v3's id too: a setting stored before Ultra, for the same worker.
+  if (isParakeetArtifact(artifactId)) return deps.parakeet ?? null;
   const model = TRANSCRIBE_MODELS.find((candidate) => candidate.artifact.artifactId === artifactId);
   const { installed, transcribeBinary } = deps;
   if (model === undefined || transcribeBinary == null || installed == null) return null;

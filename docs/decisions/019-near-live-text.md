@@ -1,6 +1,8 @@
 # 019 — Near-live text
 
-Status: Accepted — 2026-11-08
+Status: Accepted — 2026-11-08. Amended 2027-01-01: Parakeet Ultra in place
+of Parakeet TDT 0.6B v3, offered to whoever has v3, which writes until Ultra
+is there (« Parakeet Ultra », below).
 
 ## Context
 
@@ -18,8 +20,8 @@ Nemotron; it drops overlapping speech and has no speakers.
 ## Decision
 
 - **A setting**, Settings ▸ « Texte en direct », off by default
-  (`settings` key `live.enabled`). Its model, Parakeet F16 (1.25 GB,
-  CC-BY-4.0, pinned URL and sha256), is a catalog artifact with role `live`:
+  (`settings` key `live.enabled`). Its model, Parakeet F16 (Ultra since
+  2027-01-01, below; 1.26 GB, CC-BY-4.0, pinned URL and sha256), is a catalog artifact with role `live`:
   onboarding and « model ready » only count the `final` one.
 - **When**: the setting is on, the model verified, the Mac on power, its
   thermal state nominal or fair, memory pressure normal or warn, and the
@@ -64,6 +66,52 @@ Nemotron; it drops overlapping speech and has no speakers.
   direct, approximatif : la transcription finale le remplacera. », and Today
   a « Texte en direct » badge on a finished one still waiting for its final
   transcript.
+
+## Parakeet Ultra (amended 2027-01-01)
+
+Parakeet Ultra (Moondream, `moondream/parakeet-ultra`) is Parakeet TDT 0.6B
+v3 trained further: the same network, tokenizer, 25 languages and token
+times, so the same speech.cpp 0.9.3 worker reads it, in the same memory and
+power. On eight French meetings it makes 26.3 % tcpWER where v3 makes
+31.5 % (`bench/results/live-voices-2026-12-31.md`, part 3); on FLEURS and on
+dictations it is no worse and no slower
+(`bench/results/parakeet-ultra-2027-01-01.md`). The maintainer chose it for
+live text and dictation the same day.
+
+- **The file**: `Synapsr/parakeet-ultra-speech-cpp-gguf@8315d48`,
+  `parakeet-ultra-F16.gguf`, 1 255 370 656 bytes, pinned by sha256,
+  CC-BY-4.0. Made from v3's speech.cpp GGUF (sakasegawa's, for its settings,
+  vocabulary and mel filterbank) with Ultra's weights in place of v3's; its
+  notices name NVIDIA, Moondream and sakasegawa and say what was changed.
+  Artifact `parakeet-ultra-f16`, role `live`, engine `parakeet-ultra`.
+- **Only Ultra is offered**: v3 stays in the catalog, `replacedBy` Ultra, so
+  that whoever has it keeps it working, but no one is offered it, nor an
+  import of its file, nor a download kept halfway. A new install sees Ultra.
+- **Whoever has v3** keeps live text and dictations on it. Settings offers
+  Ultra where the model is shown (« Texte en direct » and the dictation
+  model), with one line: v3 writes until then, then its file is erased.
+  Nothing downloads without a click. Once Ultra is downloaded and verified,
+  the shared worker changes engine without a restart
+  (`shareReplaceableEngine`: it waits for the request under way, unloads v3,
+  and the next request loads Ultra), so the two are never in memory
+  together and there is still one worker; then v3's file is erased
+  (1.26 GB freed). An interrupted download, a full disk or a wrong file
+  leaves v3 as it was. With both on disk at launch, Ultra runs and v3 is
+  erased.
+- **A saved dictation model** `parakeet-tdt-0.6b-v3-f16` reads as Ultra's:
+  it dictates with Ultra once Ultra is there, with v3 until then.
+- **« ⁇ »**: Ultra's tokenizer has no guillemet and writes SentencePiece's
+  unknown piece in its place (one turn in 3,594 in the meetings). The engine
+  removes it from the text, the tokens and the segments as they come out of
+  the worker (`withoutUnknownMarks`), with the space around it, so no text,
+  live or dictated, nor its word times, holds one.
+- **Identity**: runs made from now record `parakeet-ultra` and Ultra's
+  revision; runs made before keep v3's. The anonymous report (ADR 042) names
+  no model and does not change.
+- **Known limit**: in an episode open at the switch, the units v3 read are
+  published again with the next ones under Ultra's identity (the live cache,
+  in `live-transcriber.ts`, names the handle's engine when it publishes the
+  episode's run); the final transcript replaces that run anyway.
 
 ## Consequences
 

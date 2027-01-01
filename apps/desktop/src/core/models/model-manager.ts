@@ -168,6 +168,9 @@ function problemOf(error: unknown, atMs: number): ModelProblem {
   return { code, message: (message ?? fixedMessages[code] ?? "").slice(0, 1024), atMs };
 }
 
+/** Another artifact takes its place: it is neither downloaded nor imported (catalog `replacedBy`). */
+const replaced = (entry: Entry) => entry.artifact.replacedBy !== undefined;
+
 const isCancelled = (error: unknown, signal: AbortSignal) =>
   signal.aborted || (error instanceof ModelStoreError && error.code === "cancelled");
 
@@ -228,11 +231,19 @@ export class ModelManager {
 
   /**
    * Checks every installed artifact (a rehash only when size, inode or mtime
-   * changed), and deletes the removed ones (ADR 067), which no entry names.
+   * changed), drops the kept download of a replaced one not installed, and
+   * deletes the removed ones (ADR 067), which no entry names.
    */
   start(): void {
     for (const entry of this.entries.values()) {
-      this.startJob(entry, "verify", (signal) => this.verifyInstalled(entry, signal));
+      this.startJob(entry, "verify", async (signal) => {
+        const installed = await this.verifyInstalled(entry, signal);
+        // A replaced artifact's kept download serves no one.
+        if (installed === null && replaced(entry)) {
+          await discardDownload(this.deps.root, entry.artifact);
+        }
+        return installed;
+      });
     }
     this.removing = this.removeGone();
   }
@@ -311,11 +322,11 @@ export class ModelManager {
   async import(artifactId: string, path?: string): Promise<ModelsStatus> {
     const entry = this.entry(artifactId);
     await this.afterLaunchCheck(entry);
-    if (entry.job !== null || entry.picking || entry.installed !== null) return this.status();
+    if (this.busy(entry)) return this.status();
     if (path === undefined) {
       await this.refreshLocal(entry);
       // Another request may have started a job while the disk was read.
-      if (entry.job !== null || entry.picking || entry.installed !== null) return this.status();
+      if (this.busy(entry)) return this.status();
     }
     const source = path ?? entry.found?.path;
     if (source === undefined) {
@@ -351,7 +362,9 @@ export class ModelManager {
   async pick(artifactId: string): Promise<ModelPickResult> {
     const entry = this.entry(artifactId);
     await this.afterLaunchCheck(entry);
-    if (entry.job !== null || entry.picking) return { outcome: "busy", models: this.status() };
+    if (entry.job !== null || entry.picking || replaced(entry)) {
+      return { outcome: "busy", models: this.status() };
+    }
     entry.picking = true;
     let path: string | null;
     try {
@@ -374,7 +387,7 @@ export class ModelManager {
    */
   async addFile(artifactIds: readonly string[]): Promise<ModelPickResult> {
     const entries = artifactIds.map((artifactId) => this.entry(artifactId));
-    const open = entries.filter((entry) => entry.installed === null);
+    const open = entries.filter((entry) => entry.installed === null && !replaced(entry));
     if (open.length === 0) return { outcome: "busy", models: this.status() };
     if (open.some((entry) => entry.picking)) return { outcome: "busy", models: this.status() };
     for (const entry of open) entry.picking = true;
@@ -410,7 +423,7 @@ export class ModelManager {
   async download(artifactId: string): Promise<ModelsStatus> {
     const entry = this.entry(artifactId);
     await this.afterLaunchCheck(entry);
-    if (entry.job !== null || entry.picking || entry.installed !== null) return this.status();
+    if (this.busy(entry)) return this.status();
     this.startJob(entry, "download", (signal) => this.runDownload(entry, signal));
     return this.status();
   }
@@ -454,6 +467,11 @@ export class ModelManager {
     return this.status();
   }
 
+  /** An import or a download cannot start: a job runs, the open panel is up, it is installed or replaced. */
+  private busy(entry: Entry): boolean {
+    return entry.job !== null || entry.picking || entry.installed !== null || replaced(entry);
+  }
+
   /** A request made while the launch check runs waits for its answer (installed or not). */
   private async afterLaunchCheck(entry: Entry): Promise<void> {
     while (entry.job?.kind === "verify") await entry.job.done;
@@ -493,6 +511,7 @@ export class ModelManager {
         : Math.max(0, artifact.sizeBytes - entry.partialBytes) + DISK_HEADROOM_BYTES,
       problem: entry.problem,
       license: { name: artifact.license.id, url: artifact.license.url },
+      replacedBy: artifact.replacedBy ?? null,
     };
   }
 
@@ -504,17 +523,22 @@ export class ModelManager {
     entry.found = local.found;
   }
 
-  /** The kept download bytes and a found file on disk; null when reading failed (logged). */
+  /**
+   * The kept download bytes and a found file on disk (never for a replaced
+   * artifact, which is not offered); null when reading failed (logged).
+   */
   private async readLocal(
     entry: Entry,
   ): Promise<{ partialBytes: number; found: Entry["found"] } | null> {
     try {
       const [partialBytes, found] = await Promise.all([
         downloadedBytes(this.deps.root, entry.artifact),
-        findArtifactFile(entry.artifact, {
-          homeDir: this.deps.homeDir,
-          modelsRoot: this.deps.root,
-        }),
+        replaced(entry)
+          ? null
+          : findArtifactFile(entry.artifact, {
+              homeDir: this.deps.homeDir,
+              modelsRoot: this.deps.root,
+            }),
       ]);
       return { partialBytes, found };
     } catch (error) {
