@@ -1,16 +1,20 @@
 import type { Heard } from "@sondine/engines";
 
 // From what the diarizer settles to turns one can read (ADR 068): a voice's
-// segments under 0.5 s apart are one turn while it stays under 10 s, turns
-// under 0.2 s are dropped, and a voice that never pauses is cut after 15 s at
-// the quietest point of its last two. The rules the 26.3 % were measured with
-// (bench/results/live-voices-2026-12-31.md). Times are seconds of the stream.
+// segments are one turn when under 2 s apart with nobody else between them,
+// up to 15 s, or under 0.5 s apart whoever speaks, up to 10 s. Turns under
+// 0.2 s are dropped, and a voice that never pauses is cut after 15 s at the
+// quietest point of its last two. The engine reads a longer turn better
+// (bench/results/live-voices-app-2027-01-01.md). Times are seconds of the stream.
 
-export const TURN_JOIN_S = 0.5;
-export const TURN_LONGEST_S = 10;
-export const TURN_SHORTEST_S = 0.2;
-export const TURN_CUT_S = 15;
+const JOIN_S = 0.5;
+const JOINED_LONGEST_S = 10;
+const ALONE_JOIN_S = 2;
+const LONGEST_S = 15;
+const SHORTEST_S = 0.2;
 const CUT_WINDOW_S = 2;
+/** How far back who else spoke matters: the longest turn, and the diarizer's delay. */
+const SPOKEN_S = 30;
 
 export interface StreamTurn {
   /** The diarizer's number, from 0, good for its stream only. */
@@ -25,6 +29,11 @@ export class LiveTurns {
   private readonly ends = new Map<number, number>();
   /** Where a voice that never pauses was cut: its segment's start, when it comes. */
   private readonly cuts = new Map<number, number>();
+  /** The last segments, and who is speaking: whether a voice was alone. */
+  private spoken: StreamTurn[] = [];
+  private saying: StreamTurn[] = [];
+  /** Where the speech given last was over: nothing goes on past it. */
+  private over = 0;
   private finished: StreamTurn[] = [];
   private readonly quietest: (from: number, to: number) => number;
 
@@ -33,8 +42,15 @@ export class LiveTurns {
     this.quietest = quietest;
   }
 
+  /** The speech given so far is over at `at`: what follows was said later. */
+  pause(at: number): void {
+    this.over = at;
+  }
+
   /** Takes what one piece settled; the turns it finished, in the order they did. */
   hear({ settled, segments, speaking }: Heard): StreamTurn[] {
+    this.spoken = [...this.spoken, ...segments].filter(({ end }) => end > settled - SPOKEN_S);
+    this.saying = speaking.map(({ voice, start }) => ({ voice, start, end: settled }));
     for (const segment of segments) this.segment(segment.voice, segment.start, segment.end);
     const since = new Map(speaking.map(({ voice, start }) => [voice, start]));
     for (const voice of new Set([...this.turns.keys(), ...since.keys()])) {
@@ -65,7 +81,7 @@ export class LiveTurns {
     const last = this.ends.get(voice);
     const joins =
       turn !== undefined &&
-      (last === undefined || (start - last < TURN_JOIN_S && end - turn.start < TURN_LONGEST_S));
+      (last === undefined || this.goesOn(voice, turn.start, last, start, end));
     if (joins) turn.end = end;
     else {
       this.close(voice, last);
@@ -81,8 +97,8 @@ export class LiveTurns {
     if (turn !== undefined && last !== undefined) {
       const mayJoin =
         speakingSince === undefined
-          ? settled - last < TURN_JOIN_S
-          : speakingSince - last < TURN_JOIN_S && settled - turn.start < TURN_LONGEST_S;
+          ? this.goesOn(voice, turn.start, last, settled, last)
+          : this.goesOn(voice, turn.start, last, speakingSince, settled);
       if (!mayJoin) {
         this.close(voice, last);
         turn = undefined;
@@ -94,12 +110,23 @@ export class LiveTurns {
       this.turns.set(voice, turn);
     }
     turn.end = Math.max(turn.end, settled);
-    if (settled - turn.start < TURN_CUT_S) return;
+    if (settled - turn.start < LONGEST_S) return;
     // No pause for that long: the turn ends here all the same, and goes on in the next one.
     const cut = this.quietest(settled - CUT_WINDOW_S, settled);
     this.close(voice, cut);
     this.cuts.set(voice, cut);
     this.turns.set(voice, { start: cut, end: settled });
+  }
+
+  /** Whether a turn from `start`, heard to `last`, is the same one at `next`, and ends at `end`. */
+  private goesOn(voice: number, start: number, last: number, next: number, end: number): boolean {
+    if (last <= this.over && next >= this.over && this.over > start) return false;
+    const pause = next - last;
+    if (pause < JOIN_S && end - start < JOINED_LONGEST_S) return true;
+    if (pause >= ALONE_JOIN_S || end - start >= LONGEST_S) return false;
+    return ![...this.spoken, ...this.saying].some(
+      (other) => other.voice !== voice && other.end > last && other.start < next,
+    );
   }
 
   private close(voice: number, end: number | undefined): void {
@@ -108,7 +135,7 @@ export class LiveTurns {
     this.ends.delete(voice);
     if (turn === undefined) return;
     const done = { voice, start: turn.start, end: end ?? turn.end };
-    if (done.end - done.start >= TURN_SHORTEST_S) this.finished.push(done);
+    if (done.end - done.start >= SHORTEST_S) this.finished.push(done);
   }
 }
 

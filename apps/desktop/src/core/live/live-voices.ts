@@ -473,6 +473,7 @@ export class LiveVoices {
         replay,
       });
     }
+    if (part === null) stream.turns.pause(stream.samples / RATE);
     if (part !== null && !replay) add(stream.taken, part.trackRunId, part);
     stream.samples += samples.length;
     const kept = new Int16Array(Math.min(RECENT, stream.recent.length + samples.length));

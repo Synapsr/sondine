@@ -102,18 +102,35 @@ export function stretches(units: readonly LiveUnit[]): (unit: LiveUnit) => Span 
 
 /** A stretch this short between two things already read is not read on its own. */
 const MIN_REST = 8_000;
+/**
+ * Speech the diarizer heard and gave to nobody is read from 2 s on: a voice
+ * past the eighth. Shorter, the engine makes up more words than it finds
+ * (bench/results/live-voices-app-2027-01-01.md).
+ */
+const MIN_NOBODY = 32_000;
+
+/** Where the app heard speech in a run, without the roll around it. */
+export const speechOf = (input: AnalysisInput, trackRunId: number): Span[] =>
+  input.regions
+    .filter((region) => region.trackRunId === trackRunId)
+    .map(({ sliceStart, sliceEnd, sampleEnd }) => ({
+      from: sliceStart,
+      to: sliceEnd ?? sampleEnd ?? sliceStart,
+    }));
 
 /**
- * The units of one sentence by what is known of its voices: its turns; all of
- * it when nobody was told apart in it; what no turn holds when its voices did
- * not come in time. A turn that goes on in the next sentence, without a break
- * (`stretch`), is read whole, by the one it begins in.
+ * The units of one sentence by what is known of its voices: its turns, and
+ * the long speech (`speech`) none of them holds; all of it when nobody was
+ * told apart in it; what no turn holds when its voices did not come in time.
+ * A turn that goes on in the next sentence, without a break (`stretch`), is
+ * read whole, by the one it begins in.
  */
 export function voicedUnits(
   unit: LiveUnit,
   state: VoiceState,
   turns: readonly VoicedTurn[],
   stretch: Span,
+  speech: readonly Span[],
 ): VoicedUnit[] {
   const inside = turns.flatMap((turn): (Span & { readonly voice: number })[] => {
     if (turn.trackRunId !== unit.trackRunId) return [];
@@ -130,15 +147,30 @@ export function voicedUnits(
     }));
   if (state === "pending") return voiced;
   if (inside.length === 0) return [unit];
-  if (state === "heard") return voiced;
-  const rest: VoicedUnit[] = [];
-  let from = unit.sampleStart;
-  for (const turn of [...inside.toSorted((a, b) => a.from - b.from), null]) {
-    const to = turn?.from ?? unit.sampleEnd;
-    if (to - from >= MIN_REST) rest.push(part(unit, from, to));
+  const whole = { from: unit.sampleStart, to: unit.sampleEnd };
+  const rest =
+    state === "none"
+      ? between(whole, inside, MIN_REST)
+      : speech.flatMap((span) =>
+          between(
+            { from: Math.max(span.from, whole.from), to: Math.min(span.to, whole.to) },
+            inside,
+            MIN_NOBODY,
+          ),
+        );
+  return [...voiced, ...rest.map(({ from, to }) => part(unit, from, to))];
+}
+
+/** What of a span no turn holds, in parts of at least `least`. */
+function between(span: Span, turns: readonly Span[], least: number): Span[] {
+  const parts: Span[] = [];
+  let { from } = span;
+  for (const turn of [...turns.toSorted((a, b) => a.from - b.from), null]) {
+    const to = Math.min(span.to, turn?.from ?? span.to);
+    if (to - from >= least) parts.push({ from, to });
     from = Math.max(from, turn?.to ?? from);
   }
-  return [...voiced, ...rest];
+  return parts;
 }
 
 const keyOf = (unit: LiveUnit, from: number, to: number) => `${unit.trackRunId}:${from}:${to}`;

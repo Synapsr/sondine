@@ -32,6 +32,7 @@ import type { ReadTrackAudio } from "../audio/track-audio";
 import {
   afterSentences,
   onSide,
+  speechOf,
   stretches,
   voicedExtents,
   voicedUnits,
@@ -416,11 +417,11 @@ export class LiveTranscriber {
           )
         : "pending";
       if (state === "pending") waiting = true;
-      return voicedUnits(unit, state, turns, stretchOf(unit));
+      return voicedUnits(unit, state, turns, stretchOf(unit), speechOf(input, unit.trackRunId));
     });
     for (const tail of tails) {
       if (!onSide(tail.trackKey, side)) continue;
-      units.push(...voicedUnits(tail, "pending", turns, stretchOf(tail)));
+      units.push(...voicedUnits(tail, "pending", turns, stretchOf(tail), []));
     }
     return { units, target, waiting };
   }
