@@ -232,6 +232,18 @@ prints numbers only. A cleaner that empties `~/Library/Caches` empties the
 bench cache too: `SONDINE_BENCH_CACHE` moves it (for instance to
 `~/Library/Application Support/sondine-bench`).
 
+### Who is speaking, live (`live-voices`)
+
+`src/asr/live-voices/` compares, on the SUMM-RE meetings and hearing only the
+past, Trelis's multi-speaker model in PyTorch (`reference.py`) with a plain
+engine given the live diarizer's turns (`rival.ts`). `live.cpp` then runs the
+diarizer and a plain engine in real time on speech.cpp's C API, with its
+delays (`delays.py`), its GPU power (`power.c`) and a film of what it shows
+(`show.ts`). `ultra.py` writes Parakeet Ultra as a speech.cpp file, `slips.py`
+counts what tcpWER does not show (English, empty turns, punctuation), and
+`radio.py` scores a radio show against its transcript. Scripts of one study,
+not commands of the bench: `bench/results/live-voices-2026-12-31.md`.
+
 ## The same meeting on both (`same-moment`)
 
 M5.7's exit (ADR 032): ten real double recordings all linked, the offset
