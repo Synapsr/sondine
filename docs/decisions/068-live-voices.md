@@ -52,6 +52,11 @@ same archive.
   its last 2 s, 0.15 s read on each side. Two voices at once are two turns.
   The sentence being said shows at once, without a voice until one
   is known.
+- **The room's own quiet between sentences.** The diarizer hears speech only,
+  and 2 s more after each sentence so that its end settles at once. Those 2 s
+  are noise as faint as the quietest moment just heard: perfect silence beside
+  a room's noise made it take two people for one.
+- **Up to eight voices**, the model's own limit.
 - **Never late.** The diarizer has a loop of its own. A finished sentence
   waits 4 s for its voices, then is read without them, and written again once
   they come. A worker that crashes or hangs is started again after 5 s, 30 s,
