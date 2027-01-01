@@ -21,8 +21,13 @@ import { failureText } from "./request-state";
 // hover or click, why, when the next try is, and « Réessayer » after a failure.
 
 /** The state's words: the title, then why and when; `live`: near-live text is shown meanwhile. */
-export function finalPassWords(pass: FinalPass, live: boolean): { title: string; text: string } {
-  const provisional = live ? m.live_why() : null;
+/** `live`: what its near-live text holds; null when it has none. */
+export function finalPassWords(
+  pass: FinalPass,
+  live: "text" | "voices" | null,
+): { title: string; text: string } {
+  const provisional =
+    live === null ? null : live === "voices" ? m.live_why_voices() : m.live_why();
   switch (pass.kind) {
     case "running":
       return {
@@ -35,7 +40,7 @@ export function finalPassWords(pass: FinalPass, live: boolean): { title: string;
     case "failed":
       return {
         title: m.final_failed_title(),
-        text: [failureText(pass.failure), live ? m.final_kept() : null]
+        text: [failureText(pass.failure), live === null ? null : m.final_kept()]
           .filter((part) => part !== null)
           .join(" "),
       };
@@ -60,7 +65,7 @@ export function FinalPassState({
   episode,
   pass,
 }: {
-  episode: Pick<EpisodeSummary, "id">;
+  episode: Pick<EpisodeSummary, "id" | "speakerCount">;
   pass: FinalPass;
 }) {
   const queryClient = useQueryClient();
@@ -69,7 +74,7 @@ export function FinalPassState({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.episodes.key() }),
     }),
   );
-  const { title, text } = finalPassWords(pass, true);
+  const { title, text } = finalPassWords(pass, episode.speakerCount > 0 ? "voices" : "text");
   const failed = pass.kind === "failed";
   return (
     <Popover>

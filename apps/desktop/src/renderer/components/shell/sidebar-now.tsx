@@ -6,7 +6,7 @@ import { orpc } from "../../core/orpc";
 import { clock, contextLabel, episodeLength, formatDuration, voicesLabel } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { EndButton } from "../episode/end-episode";
-import type { Saying } from "../episode/live-text";
+import type { Saying } from "../episode/live-view";
 import { SKY_MOSS, SkySurface } from "../welcome/sky-surface";
 import { EpisodeAppIcon } from "./app-icon";
 

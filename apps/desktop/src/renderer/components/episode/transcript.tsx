@@ -76,7 +76,8 @@ import {
   type useContextAdd,
 } from "./context-strip";
 import { useDeleteEpisode } from "./episode-menu";
-import { LiveText, type Saying } from "./live-text";
+import { LiveText } from "./live-text";
+import type { Saying } from "./live-view";
 import { scrollBehavior } from "../../lib/scroll-behavior";
 import { holdInPlace } from "./arrival-hold";
 import { askToShowContext } from "./context-focus";

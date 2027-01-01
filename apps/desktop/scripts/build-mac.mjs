@@ -692,7 +692,12 @@ run("codesign", [
 ]);
 
 // Sondine's live worker (ADR 068), on the same archive's library.
-signLiveApp(await stageLiveApp({ stage, cache }), { sign: identity.sign, timestamp, run });
+signLiveApp(await stageLiveApp({ stage, cache }), {
+  sign: identity.sign,
+  timestamp,
+  run,
+  hardened: !adHoc,
+});
 
 const transcribeApp = stageTranscribeApp({ stage, cache });
 // The identifier comes from the bundle's Info.plist (app.sondine.transcribe).

@@ -1380,7 +1380,7 @@ export const EpisodeSummary = z.strictObject({
    * (ADR 030), not named by the user: unconfirmed, never a fact. Empty when none.
    */
   recognized: z.array(PersonRef).max(64),
-  /** Its text is near-live: approximate, until the final transcript replaces it. */
+  /** Its text, and its voices (ADR 068), are near-live: approximate, until the final transcript replaces them. */
   live: z.boolean(),
   /** Media from a browser tab: the page that played it; null otherwise. */
   page: EpisodeWebPage.nullable(),
