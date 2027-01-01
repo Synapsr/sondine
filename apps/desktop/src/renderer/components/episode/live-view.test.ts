@@ -1,7 +1,7 @@
 import type { TranscriptSegment } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import type { Voice } from "../../lib/voices";
-import { liveParagraphs, type Saying } from "./live-view";
+import { liveParagraphs, writtenParagraphs, type Saying } from "./live-view";
 
 const START = Date.UTC(2027, 0, 1, 10);
 
@@ -29,11 +29,13 @@ const voices = new Map<string, Voice>([
 const nothing: Saying = { text: "", speakerLabel: null };
 
 const shape = (segments: readonly TranscriptSegment[], saying: Saying) =>
-  liveParagraphs(segments, voices, saying).map(({ voice, indexes, startMs }) => [
-    voice,
-    indexes.length,
-    startMs === null ? null : (startMs - START) / 1000,
-  ]);
+  liveParagraphs(writtenParagraphs(segments, voices), voices, saying).map(
+    ({ voice, indexes, startMs }) => [
+      voice,
+      indexes.length,
+      startMs === null ? null : (startMs - START) / 1000,
+    ],
+  );
 
 describe("the live text's paragraphs", () => {
   const talk = [sentence(1, 0, "live/v1"), sentence(2, 3, "live/v1"), sentence(3, 6, "live/v2")];
@@ -62,9 +64,19 @@ describe("the live text's paragraphs", () => {
     ]);
   });
 
+  it("keeps its place when the text is written again under new ids", () => {
+    const keys = (segments: readonly TranscriptSegment[]) =>
+      writtenParagraphs(segments, voices).map(({ key }) => key);
+    const again = talk.map((segment) => ({ ...segment, id: segment.id + 100 }));
+    expect(keys([...again, sentence(104, 9, "live/v1")]).slice(0, 2)).toEqual(keys(talk));
+  });
+
   it("is cut at the pauses, without voices, where nobody is told apart", () => {
     const plain = [sentence(1, 0, null), sentence(2, 3, null), sentence(3, 60, null)];
-    const shown = liveParagraphs(plain, null, { text: "et donc", speakerLabel: null });
+    const shown = liveParagraphs(writtenParagraphs(plain, null), null, {
+      text: "et donc",
+      speakerLabel: null,
+    });
     expect(shown.map(({ indexes, voice }) => [indexes.length, voice])).toEqual([
       [2, undefined],
       [1, undefined],

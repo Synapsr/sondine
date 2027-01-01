@@ -2,6 +2,7 @@ import type { TranscriptSegment } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import {
   Fragment,
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -15,7 +16,13 @@ import { scrollBehavior } from "../../lib/scroll-behavior";
 import { formatOffset } from "../../lib/time";
 import type { Voice } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
-import { liveParagraphs, type Paragraph, type Saying } from "./live-view";
+import {
+  liveParagraphs,
+  sentenceKey,
+  writtenParagraphs,
+  type Paragraph,
+  type Saying,
+} from "./live-view";
 import { VoiceAvatar } from "./voice-badge";
 
 // Near-live text (architecture §10) read as text, not as a list (Téo,
@@ -30,18 +37,7 @@ import { VoiceAvatar } from "./voice-badge";
 
 const scroller = () => document.getElementById("main");
 
-export function LiveText({
-  segments,
-  episodeStart,
-  playing,
-  currentMatch,
-  voices,
-  saying,
-  ongoing,
-  register,
-  onPlay,
-  onKey,
-}: {
+interface LiveTextProps {
   segments: readonly TranscriptSegment[];
   episodeStart: number;
   /** The sentence playing, by index; -1 when none. */
@@ -56,10 +52,24 @@ export function LiveText({
   register: (index: number, element: HTMLElement | null) => void;
   onPlay: (index: number, event: MouseEvent<HTMLElement>) => void;
   onKey: (event: KeyboardEvent<HTMLElement>, index: number) => void;
-}) {
+}
+
+export function LiveText({
+  segments,
+  episodeStart,
+  playing,
+  currentMatch,
+  voices,
+  saying,
+  ongoing,
+  register,
+  onPlay,
+  onKey,
+}: LiveTextProps) {
+  const written = useMemo(() => writtenParagraphs(segments, voices), [segments, voices]);
   const paragraphs = useMemo(
-    () => liveParagraphs(segments, voices, saying),
-    [segments, voices, saying],
+    () => liveParagraphs(written, voices, saying),
+    [written, voices, saying],
   );
   const end = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
@@ -82,88 +92,123 @@ export function LiveText({
   return (
     <div className="flex flex-col">
       <ol aria-label={m.episode_transcript()} className="flex max-w-[52rem] flex-col gap-m">
-        {paragraphs.map((paragraph, at) => (
-          <li
+        {paragraphs.map((paragraph, place) => (
+          <LiveParagraph
             key={paragraph.key}
-            className={cn(
-              "grid",
-              voices === null
-                ? "grid-cols-[3.5rem_minmax(0,1fr)] gap-s"
-                : "grid-cols-[1.75rem_minmax(0,1fr)] gap-x-s",
-            )}
-          >
-            {paragraph.voice === undefined ? (
-              <Time
-                atMs={paragraph.startMs}
-                episodeStart={episodeStart}
-                className="pt-[calc((var(--line-m)-var(--line-s))/2)]"
-              />
-            ) : (
-              <TurnHead paragraph={paragraph} voice={paragraph.voice} episodeStart={episodeStart} />
-            )}
-            <p className="col-start-2 text-body-m text-cte-text">
-              {paragraph.indexes.map((index) => {
-                const segment = segments[index];
-                if (segment === undefined) return null;
-                return (
-                  <Fragment key={segment.id}>
-                    {/* A span, not a button: a sentence wraps inside its paragraph like text. */}
-                    <span
-                      ref={(element) => register(index, element)}
-                      data-segment-id={segment.id}
-                      role="button"
-                      tabIndex={0}
-                      aria-current={index === playing ? "time" : undefined}
-                      aria-description={m.episode_segment_play({
-                        time: formatOffset(segment.startMs - episodeStart),
-                      })}
-                      onClick={(event) => onPlay(index, event)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          event.currentTarget.click();
-                        } else onKey(event, index);
-                      }}
-                      className={cn(
-                        "chat-step-in cursor-pointer corner-xs select-text focus-ring",
-                        "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
-                        "box-decoration-clone hover:bg-neutral-2",
-                        index === playing && "bg-neutral-3",
-                      )}
-                    >
-                      {/* A search's words, marked as in a turn's sentence. */}
-                      {highlightParts(segment.text, segment.highlights).map((part, at) =>
-                        part.match ? (
-                          <mark
-                            key={at}
-                            className={cn(
-                              "font-medium",
-                              index === currentMatch ? currentMatchClassName : matchClassName,
-                            )}
-                          >
-                            {part.text}
-                          </mark>
-                        ) : (
-                          <span key={at}>{part.text}</span>
-                        ),
-                      )}
-                    </span>{" "}
-                  </Fragment>
-                );
-              })}
-              {at === paragraphs.length - 1 && saying.text !== "" ? (
-                <span aria-live="polite" className="chat-shimmer">
-                  {saying.text}…
-                </span>
-              ) : null}
-            </p>
-          </li>
+            paragraph={paragraph}
+            segments={segments}
+            episodeStart={episodeStart}
+            playing={paragraph.indexes.includes(playing) ? playing : -1}
+            currentMatch={paragraph.indexes.includes(currentMatch) ? currentMatch : -1}
+            saying={place === paragraphs.length - 1 ? saying.text : ""}
+            register={register}
+            onPlay={onPlay}
+            onKey={onKey}
+          />
         ))}
       </ol>
       <div ref={end} aria-hidden className="h-xs" />
     </div>
   );
 }
+
+/** One paragraph, drawn again only when something in it changes: an hour of text holds hundreds. */
+const LiveParagraph = memo(function LiveParagraph({
+  paragraph,
+  segments,
+  episodeStart,
+  playing,
+  currentMatch,
+  saying,
+  register,
+  onPlay,
+  onKey,
+}: {
+  paragraph: Paragraph;
+  segments: readonly TranscriptSegment[];
+  episodeStart: number;
+  playing: number;
+  currentMatch: number;
+  /** The words being said, where they end this paragraph; empty elsewhere. */
+  saying: string;
+} & Pick<LiveTextProps, "register" | "onPlay" | "onKey">) {
+  return (
+    <li
+      className={cn(
+        "grid",
+        paragraph.voice === undefined
+          ? "grid-cols-[3.5rem_minmax(0,1fr)] gap-s"
+          : "grid-cols-[1.75rem_minmax(0,1fr)] gap-x-s",
+      )}
+    >
+      {paragraph.voice === undefined ? (
+        <Time
+          atMs={paragraph.startMs}
+          episodeStart={episodeStart}
+          className="pt-[calc((var(--line-m)-var(--line-s))/2)]"
+        />
+      ) : (
+        <TurnHead paragraph={paragraph} voice={paragraph.voice} episodeStart={episodeStart} />
+      )}
+      <p className="col-start-2 text-body-m text-cte-text">
+        {paragraph.indexes.map((index) => {
+          const segment = segments[index];
+          if (segment === undefined) return null;
+          return (
+            <Fragment key={sentenceKey(segment)}>
+              {/* A span, not a button: a sentence wraps inside its paragraph like text. */}
+              <span
+                ref={(element) => register(index, element)}
+                data-segment-id={segment.id}
+                role="button"
+                tabIndex={0}
+                aria-current={index === playing ? "time" : undefined}
+                aria-description={m.episode_segment_play({
+                  time: formatOffset(segment.startMs - episodeStart),
+                })}
+                onClick={(event) => onPlay(index, event)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.currentTarget.click();
+                  } else onKey(event, index);
+                }}
+                className={cn(
+                  "chat-step-in cursor-pointer corner-xs select-text focus-ring",
+                  "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
+                  "box-decoration-clone hover:bg-neutral-2",
+                  index === playing && "bg-neutral-3",
+                )}
+              >
+                {/* A search's words, marked as in a turn's sentence. */}
+                {highlightParts(segment.text, segment.highlights).map((part, at) =>
+                  part.match ? (
+                    <mark
+                      key={at}
+                      className={cn(
+                        "font-medium",
+                        index === currentMatch ? currentMatchClassName : matchClassName,
+                      )}
+                    >
+                      {part.text}
+                    </mark>
+                  ) : (
+                    <span key={at}>{part.text}</span>
+                  ),
+                )}
+              </span>{" "}
+            </Fragment>
+          );
+        })}
+        {saying === "" ? null : (
+          <span aria-live="polite" className="chat-shimmer">
+            {saying}…
+          </span>
+        )}
+      </p>
+    </li>
+  );
+});
 
 function Time({
   atMs,

@@ -20,8 +20,7 @@ import { failureText } from "./request-state";
 // while the final pass waits or runs, a warning once it failed; behind it, on
 // hover or click, why, when the next try is, and « Réessayer » after a failure.
 
-/** The state's words: the title, then why and when; `live`: near-live text is shown meanwhile. */
-/** `live`: what its near-live text holds; null when it has none. */
+/** The state's words: the title, then why and when; `live`: what the near-live text shown meanwhile holds, null without any. */
 export function finalPassWords(
   pass: FinalPass,
   live: "text" | "voices" | null,

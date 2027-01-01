@@ -628,7 +628,7 @@ export function Transcript({
               ongoing={detail.episode.state === "open"}
               register={actions.register}
               onPlay={actions.play}
-              onKey={(event, index) => actions.key(event, index)}
+              onKey={actions.key}
             />
           ) : turns.length === 0 ? null : (
             <ol

@@ -10,8 +10,16 @@ const PAUSE_MS = 4_000;
 /** A paragraph holds about this much speech before the next pause cuts it. */
 const PARAGRAPH_MS = 60_000;
 
+/**
+ * A sentence's place in the list, whichever run wrote it: the live text is
+ * written again every few seconds under new ids, and a sentence already there
+ * must not be drawn anew.
+ */
+export const sentenceKey = (segment: TranscriptSegment) =>
+  `${segment.trackRunId}:${segment.startMs}:${segment.endMs}:${segment.speakerLabel ?? ""}`;
+
 export interface Paragraph {
-  readonly key: number;
+  readonly key: string;
   /** Null for the sentence being said alone: it has no time yet. */
   readonly startMs: number | null;
   readonly indexes: readonly number[];
@@ -28,46 +36,51 @@ export interface Saying {
 }
 
 function paragraphsOf(segments: readonly TranscriptSegment[]): Paragraph[] {
-  const paragraphs: { key: number; startMs: number; indexes: number[] }[] = [];
+  const paragraphs: { key: string; startMs: number; indexes: number[] }[] = [];
   let lastEnd = Number.NEGATIVE_INFINITY;
   segments.forEach((segment, index) => {
     const last = paragraphs.at(-1);
     const pause = segment.startMs - lastEnd;
     const long = last !== undefined && segment.startMs - last.startMs > PARAGRAPH_MS;
     if (last === undefined || pause >= PAUSE_MS || (long && pause >= PAUSE_MS / 4)) {
-      paragraphs.push({ key: segment.id, startMs: segment.startMs, indexes: [index] });
+      paragraphs.push({ key: sentenceKey(segment), startMs: segment.startMs, indexes: [index] });
     } else last.indexes.push(index);
     lastEnd = Math.max(lastEnd, segment.endMs);
   });
   return paragraphs;
 }
 
-/**
- * What is shown, the sentence being said in the last paragraph: `voices` by
- * speaker label where they are told apart, null elsewhere.
- */
-export function liveParagraphs(
+/** What is written, by `voices` (by speaker label) where they are told apart, null elsewhere. */
+export function writtenParagraphs(
   segments: readonly TranscriptSegment[],
+  voices: ReadonlyMap<string, Voice> | null,
+): readonly Paragraph[] {
+  if (voices === null) return paragraphsOf(segments);
+  return groupTurns(segments, voices).map((turn) => {
+    const first = segments[turn.segments[0] ?? -1];
+    return {
+      key: first === undefined ? String(turn.key) : sentenceKey(first),
+      startMs: turn.startMs,
+      indexes: turn.segments,
+      voice: turn.voice,
+    };
+  });
+}
+
+/** What is shown: `written`, as it is, and the sentence being said in the last paragraph. */
+export function liveParagraphs(
+  written: readonly Paragraph[],
   voices: ReadonlyMap<string, Voice> | null,
   saying: Saying,
 ): readonly Paragraph[] {
-  const written =
-    voices === null
-      ? paragraphsOf(segments)
-      : groupTurns(segments, voices).map((turn): Paragraph => ({
-          key: turn.key,
-          startMs: turn.startMs,
-          indexes: turn.segments,
-          voice: turn.voice,
-        }));
   if (saying.text === "") return written;
   const last = written.at(-1);
   if (voices === null) {
     // Nothing written yet: the words being said open the first paragraph.
-    return last === undefined ? [{ key: 0, startMs: Date.now(), indexes: [] }] : written;
+    return last === undefined ? [{ key: "saying", startMs: Date.now(), indexes: [] }] : written;
   }
   const voice = voiceOfLabel(voices, saying.speakerLabel);
   return voice.kind !== "unknown" && last?.voice !== undefined && sameVoice(last.voice, voice)
     ? written
-    : [...written, { key: 0, startMs: null, indexes: [], voice }];
+    : [...written, { key: "saying", startMs: null, indexes: [], voice }];
 }

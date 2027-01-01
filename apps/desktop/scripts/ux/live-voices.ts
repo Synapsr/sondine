@@ -8,7 +8,10 @@
 //   --diarizer <file>   the voices' model; without it the live text has none
 //   [--weights <file>]  other weights the live model is read from, for a trial
 //   [--speech <binary>] the speech.cpp worker
-//   [--seconds n] [--build] [--name run]
+//   [--seconds n] [--build] [--name run] [--locale fr|en]
+//   [--shots 40,70]     the window at these seconds, in light and dark, then the
+//                       conversation ended and why its text is provisional
+//   [--film]            the window about five times a second, in film/
 //
 // Writes <folder>/<name>/: screen.jsonl (each change on screen: wall ms, the
 // last turns, the sentence being said), text.json (the live text stored, as
@@ -59,6 +62,9 @@ const { values, positionals } = parseArgs({
     seconds: { type: "string" },
     build: { type: "boolean", default: false },
     name: { type: "string", default: "run" },
+    locale: { type: "string", default: "fr" },
+    shots: { type: "string" },
+    film: { type: "boolean", default: false },
   },
 });
 const folder = resolve(positionals[0] ?? "");
@@ -66,6 +72,7 @@ const { mic, call, parakeet, diarizer, weights, speech } = values;
 if (positionals[0] === undefined || parakeet === undefined || (mic ?? call) === undefined)
   throw new Error("usage: node scripts/ux/live-voices.ts <folder> --parakeet x --mic|--call x.pcm");
 
+const fr = values.locale === "fr";
 const run = join(folder, values.name);
 if (existsSync(run)) throw new Error(`${run} exists: name another run`);
 const home = join(run, "home");
@@ -108,11 +115,13 @@ exec ${JSON.stringify(resolve(speech))} "\${args[@]}"
   process.env["SONDINE_SPEECH_BINARY"] = worker;
 }
 
-const { openDatabase, setLiveEnabled } = await import("@sondine/db");
+const { USAGE_REPORT_VERSION } = await import("@sondine/protocol");
+const { openDatabase, setLiveEnabled, setUsageConsent } = await import("@sondine/db");
 {
   const db = openDatabase(join(data, "sondine.db"));
   const now = Date.now();
   setLiveEnabled(db, true, now);
+  setUsageConsent(db, { answer: "no", version: USAGE_REPORT_VERSION, atMs: now });
   db.statement("INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)").run(
     "onboarding",
     JSON.stringify({
@@ -128,10 +137,15 @@ const { openDatabase, setLiveEnabled } = await import("@sondine/db");
 }
 
 const { launch } = await import("./launch.ts");
-const { page, pgid, stop } = await launch({
+const {
+  page,
+  pgid,
+  stop: quit,
+} = await launch({
   data,
   preview: true,
   build: values.build,
+  locale: values.locale,
   log: join(run, "app.log"),
   onStarted: (stop) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const)
@@ -226,6 +240,19 @@ try {
     const seen = await page.eval<object[]>("window.__seen.splice(0)");
     for (const one of seen) appendFileSync(join(run, "screen.jsonl"), `${JSON.stringify(one)}\n`);
   };
+  const filming = { on: values.film };
+  /** Each image named by its moment in the recording, in ms. */
+  const film = async () => {
+    mkdirSync(join(run, "film"));
+    while (filming.on) {
+      const at = Date.now() - startedAt;
+      writeFileSync(
+        join(run, "film", `${String(at).padStart(8, "0")}.png`),
+        await page.screenshot(),
+      );
+      await sleep(Math.max(0, startedAt + at + 200 - Date.now()));
+    }
+  };
   /** The live text as stored now: a conversation's, in seconds of the recording. */
   const stored = () =>
     db
@@ -236,9 +263,23 @@ try {
       )
       .all();
   let text: ReturnType<typeof stored> = [];
+  const filmed = values.film ? film() : null;
+  /** The window in both themes; the player, opened before there was any sound, put away. */
+  const shoot = async (name: string) => {
+    await page.click(fr ? "Fermer le lecteur" : "Close the player").catch(() => null);
+    for (const scheme of ["dark", "light"] as const) {
+      await page.colorScheme(scheme);
+      await sleep(400);
+      writeFileSync(join(run, `${name}-${scheme}.png`), await page.screenshot());
+    }
+  };
+  const shots = (values.shots?.split(",") ?? []).map(Number);
   // A little past its end: the last sentence is written, the conversation still open.
   while (Date.now() < end + 15_000) {
     await collect();
+    if (Date.now() - startedAt > (shots[0] ?? Infinity) * 1000) {
+      await shoot(String(shots.shift()));
+    }
     const now = stored();
     if (now.length > 0) text = now;
     if (Date.now() - sampled >= 60_000) {
@@ -251,8 +292,20 @@ try {
     }
     await sleep(1000);
   }
+  filming.on = false;
+  await filmed;
   await collect();
   writeFileSync(join(run, "page.png"), await page.screenshot());
+  if (values.shots !== undefined) {
+    await page.click(fr ? "Terminer" : "End");
+    await page.waitFor(
+      'document.querySelector("span[role=button][aria-haspopup]") !== null',
+      30_000,
+    );
+    await page.click("span[role=button][aria-haspopup]");
+    await sleep(600);
+    await shoot("ended");
+  }
   const at = (ms: unknown) => Math.max(0, (Number(ms) - startedAt) / 1000);
   writeFileSync(
     join(run, "text.json"),
@@ -276,5 +329,5 @@ try {
   db.close();
 } finally {
   page.close();
-  await stop();
+  await quit();
 }
