@@ -47,16 +47,21 @@ same archive.
   conversation played there from a video surely enough to run a second stream.
 
 - **Turns replace sentences** as what the small engine reads, on that side
-  only: a voice's segments under 0.5 s apart joined up to 10 s, under 0.2 s
-  dropped, a voice that never pauses cut at 15 s, at the quietest point of
-  its last 2 s, 0.15 s read on each side. Two voices at once are two turns.
-  The sentence being said shows at once, without a voice until one
-  is known.
+  only. A voice's segments are one turn when under 2 s apart with nobody
+  else between them, up to 15 s, or under 0.5 s apart whoever speaks, up to
+  10 s. Under 0.2 s they are dropped; a voice that never pauses is cut at
+  15 s, at the quietest point of its last 2 s; 0.15 s is read on each side.
+  Two voices at once are two turns. The sentence being said shows at once,
+  without a voice until one is known.
+- **Speech no turn holds** is read, without a voice, from 2 s on. Shorter, it
+  is left out: the engine makes up more words there than it finds.
 - **The room's own quiet between sentences.** The diarizer hears speech only,
   and 2 s more after each sentence so that its end settles at once. Those 2 s
   are noise as faint as the quietest moment just heard: perfect silence beside
   a room's noise made it take two people for one.
-- **Up to eight voices**, the model's own limit.
+- **Up to eight voices**, the model's own limit. The ninth person gets no
+  number: about two thirds of their words come without a voice, and the rest
+  under someone else's number, with nothing to say so.
 - **Never late.** The diarizer has a loop of its own. A finished sentence
   waits 4 s for its voices, then is read without them, and written again once
   they come. A worker that crashes or hangs is started again after 5 s, 30 s,
