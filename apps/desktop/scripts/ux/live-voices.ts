@@ -150,7 +150,7 @@ function processes() {
       return [{ pid: Number(pid), ppid: Number(ppid), group: Number(group), time, command }];
     });
   const ours = new Set(rows.filter((row) => row.group === pgid).map((row) => row.pid));
-  for (let size = -1; size !== ours.size; ) {
+  for (let size = -1; size !== ours.size;) {
     size = ours.size;
     for (const row of rows) if (ours.has(row.ppid)) ours.add(row.pid);
   }
@@ -171,7 +171,9 @@ function processes() {
       mb: memory.get(row.pid) ?? null,
       cpu: row.time,
       // Its name and kind: no path, no argument.
-      name: /--type=(\S+)/u.exec(row.command ?? "")?.[1] ?? row.command?.split(/\s-/u)[0]?.split("/").at(-1),
+      name:
+        /--type=(\S+)/u.exec(row.command ?? "")?.[1] ??
+        row.command?.split(/\s-/u)[0]?.split("/").at(-1),
     }));
 }
 
@@ -189,8 +191,7 @@ try {
   // The app keeps the file: a second, read-only look at it.
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(join(data, "sondine.db"), { readOnly: true });
-  const episodes = () =>
-    db.prepare("SELECT id FROM episodes ORDER BY started_at_ms").all();
+  const episodes = () => db.prepare("SELECT id FROM episodes ORDER BY started_at_ms").all();
   while (episodes().length === 0) {
     if (Date.now() > startedAt + 120_000) throw new Error("no conversation began");
     await sleep(250);

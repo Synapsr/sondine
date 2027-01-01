@@ -171,15 +171,7 @@ const LIVE_WORKER = "sondine-live";
  */
 export function liveExecutable(): string | null {
   if (app.isPackaged) {
-    return join(
-      process.resourcesPath,
-      "..",
-      "Helpers",
-      LIVE_APP,
-      "Contents",
-      "MacOS",
-      LIVE_WORKER,
-    );
+    return join(process.resourcesPath, "..", "Helpers", LIVE_APP, "Contents", "MacOS", LIVE_WORKER);
   }
   const override = process.env.SONDINE_LIVE_BINARY;
   if (override !== undefined && override !== "") return override;

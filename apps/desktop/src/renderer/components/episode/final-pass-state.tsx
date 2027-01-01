@@ -26,8 +26,7 @@ export function finalPassWords(
   pass: FinalPass,
   live: "text" | "voices" | null,
 ): { title: string; text: string } {
-  const provisional =
-    live === null ? null : live === "voices" ? m.live_why_voices() : m.live_why();
+  const provisional = live === null ? null : live === "voices" ? m.live_why_voices() : m.live_why();
   switch (pass.kind) {
     case "running":
       return {

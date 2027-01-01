@@ -201,11 +201,7 @@ export function openLiveTails(
     const pre =
       region.sliceStart <= region.sampleStart ? Math.round((speechPreRollMs * rate) / 1000) : 0;
     const to = watermarks.get(region.trackRunId) ?? 0;
-    const from = Math.max(
-      0,
-      region.sliceStart - pre,
-      to - Math.round((maxMs * rate) / 1000),
-    );
+    const from = Math.max(0, region.sliceStart - pre, to - Math.round((maxMs * rate) / 1000));
     if (to - from < rate) continue;
     const working: WorkingExtent = {
       trackRunId: region.trackRunId,

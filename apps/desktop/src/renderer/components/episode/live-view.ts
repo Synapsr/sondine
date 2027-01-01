@@ -54,14 +54,12 @@ export function liveParagraphs(
   const written =
     voices === null
       ? paragraphsOf(segments)
-      : groupTurns(segments, voices).map(
-          (turn): Paragraph => ({
-            key: turn.key,
-            startMs: turn.startMs,
-            indexes: turn.segments,
-            voice: turn.voice,
-          }),
-        );
+      : groupTurns(segments, voices).map((turn): Paragraph => ({
+          key: turn.key,
+          startMs: turn.startMs,
+          indexes: turn.segments,
+          voice: turn.voice,
+        }));
   if (saying.text === "") return written;
   const last = written.at(-1);
   if (voices === null) {

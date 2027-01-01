@@ -52,8 +52,7 @@ export function voicedExtents(
         from: unit.sampleStart,
         to,
         done,
-        startMs:
-          (starts.get(unit.trackRunId) ?? 0) + (unit.sampleStart * 1000) / unit.sampleRate,
+        startMs: (starts.get(unit.trackRunId) ?? 0) + (unit.sampleStart * 1000) / unit.sampleRate,
       },
     ];
   };

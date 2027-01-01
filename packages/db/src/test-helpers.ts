@@ -152,7 +152,7 @@ export function segment(
   start: number,
   end: number,
   text: string,
-  speakerLabel = "S1",
+  speakerLabel: string | null = "S1",
 ) {
   return {
     trackRunId,

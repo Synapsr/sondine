@@ -500,7 +500,9 @@ export class LiveTranscriber {
           return [tail];
         }
         if (tail.sampleEnd - from < SHORTEST_LINE) return [];
-        return [{ ...tail, sampleStart: from, key: `${tail.trackRunId}:${from}:${tail.sampleEnd}` }];
+        return [
+          { ...tail, sampleStart: from, key: `${tail.trackRunId}:${from}:${tail.sampleEnd}` },
+        ];
       })
       .map((tail) => ({ tail, endMs: wallMsAtSample(db, tail.trackRunId, tail.sampleEnd) }))
       .toSorted((a, b) => b.endMs - a.endMs)[0]?.tail;

@@ -29,6 +29,7 @@ function live(scenario = "normal", deadlines: Partial<LiveDiarizerDeadlines> = {
     artifact: {
       artifactId: "diarizer",
       version: "1",
+      dir,
       path: join(dir, "model.gguf"),
       sha256: "0",
       sizeBytes: 1,

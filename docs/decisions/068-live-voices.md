@@ -33,18 +33,19 @@ same archive.
   core (stdin), and the startup sweep stops one left by an earlier launch.
 - **Whose voices**, by the conversation's kind:
 
-  | Kind            | Given to the diarizer   | The other side                      |
-  | --------------- | ----------------------- | ----------------------------------- |
-  | Call            | The sound the Mac plays | The microphone is the user (« Moi ») |
-  | In the room     | The microphone          | The Mac's sound: text, no voice     |
-  | Video, music    | Nothing                 | ADR 019's text                      |
-  | Not known yet   | Nothing                 | ADR 019's text                      |
+  | Kind          | Given to the diarizer   | The other side                       |
+  | ------------- | ----------------------- | ------------------------------------ |
+  | Call          | The sound the Mac plays | The microphone is the user (« Moi ») |
+  | In the room   | The microphone          | The Mac's sound: text, no voice      |
+  | Video, music  | Nothing                 | ADR 019's text                       |
+  | Not known yet | Nothing                 | ADR 019's text                       |
 
   A video that plays for hours never runs it. When the kind changes on the
   way, the new side is heard from what it has not heard (30 min back at
   most) and the text is written again; the old side's voices go. In a
   room, the Mac's own sound stays without voices: nothing tells a
   conversation played there from a video surely enough to run a second stream.
+
 - **Turns replace sentences** as what the small engine reads, on that side
   only: a voice's segments under 0.5 s apart joined up to 10 s, under 0.2 s
   dropped, a voice that never pauses cut at 15 s, at the quietest point of
@@ -75,4 +76,3 @@ same archive.
   text and its voices are approximate (`get_episode`, `search_transcripts`,
   `list_episodes`).
 - **The anonymous report** (ADR 042) has nothing new.
-

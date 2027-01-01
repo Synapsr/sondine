@@ -1,6 +1,11 @@
 import { EngineError } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fakeDiarizer, talkReader, type FakeDiarizer, type Talk } from "../../../test/fake-diarizer";
+import {
+  fakeDiarizer,
+  talkReader,
+  type FakeDiarizer,
+  type Talk,
+} from "../../../test/fake-diarizer";
 import { LiveVoices, matchVoices, type VoicedExtent, type VoicedTurn } from "./live-voices";
 
 const RATE = 16_000;
@@ -51,7 +56,7 @@ async function hear(...extents: VoicedExtent[]): Promise<void> {
   voices.know(target);
   voices.follow([target]);
   clock = Math.max(clock, ...extents.map(({ startMs, from, to }) => startMs + (to - from) / 16));
-  while (await voices.stepOnce()) /* until nothing is left */;
+  while (await voices.stepOnce()) /* until nothing is left */ ;
 }
 
 const said = () =>
@@ -260,9 +265,9 @@ describe("matching voices", () => {
 
   it("refuses a voice that holds two numbers' speech, or half of one's", () => {
     // One voice now where there were two.
-    expect(
-      matchVoices([turn(0, 20, 0)], [turn(0, 10, 1), turn(10, 20, 2)], all),
-    ).toEqual(new Map());
+    expect(matchVoices([turn(0, 20, 0)], [turn(0, 10, 1), turn(10, 20, 2)], all)).toEqual(
+      new Map(),
+    );
     // A third of what the number said.
     expect(matchVoices([turn(0, 10, 0)], [turn(0, 30, 1)], all)).toEqual(new Map());
     expect(matchVoices([turn(0, 28, 0)], [turn(0, 30, 1)], all)).toEqual(new Map([[0, 1]]));

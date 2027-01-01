@@ -11,10 +11,13 @@ const sentence = (id: number, atSec: number, speakerLabel: string | null): Trans
   endMs: START + (atSec + 2) * 1000,
   text: "Bonjour.",
   speakerLabel,
-  trackKey: "input:built-in",
-  app: null,
+  trackRunId: 1,
+  self: false,
+  lang: null,
+  edited: false,
   highlights: [],
-  edited: null,
+  app: null,
+  mediaMs: null,
 });
 
 const one: Voice = { kind: "other", number: 1 };
@@ -47,7 +50,11 @@ describe("the live text's paragraphs", () => {
   });
 
   it("opens a turn for another voice, and one without a name until it is known", () => {
-    expect(shape(talk, { text: "et donc", speakerLabel: "live/v1" }).at(-1)).toEqual([one, 0, null]);
+    expect(shape(talk, { text: "et donc", speakerLabel: "live/v1" }).at(-1)).toEqual([
+      one,
+      0,
+      null,
+    ]);
     expect(shape(talk, { text: "et donc", speakerLabel: null }).at(-1)).toEqual([
       { kind: "unknown" },
       0,

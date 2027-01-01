@@ -2344,7 +2344,7 @@
   "live_final": "Final transcript",
   "live_final_soon": "Final transcript to come",
   "live_why": "Written live, approximate, without voices: the final transcript will replace it.",
-  "live_why_voices": "Text and voices written live, approximate: the final transcript will replace them.",
+  "live_why_voices": "Text and voices are approximate: the final transcript will replace them.",
   "live_back": "Back to live",
   "scroll_top": "To the top",
   "scroll_bottom": "To the bottom",

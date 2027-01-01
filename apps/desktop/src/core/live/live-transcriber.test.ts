@@ -10,7 +10,12 @@ import {
 import { EngineError } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Boot, rows, scalar, tempDb, type Run, type TempDb } from "../../../test/capture-fixture";
-import { fakeDiarizer, talkReader, type FakeDiarizer, type Talk } from "../../../test/fake-diarizer";
+import {
+  fakeDiarizer,
+  talkReader,
+  type FakeDiarizer,
+  type Talk,
+} from "../../../test/fake-diarizer";
 import { fakeEngine, regionAudioReader, type FakeEngine } from "../../../test/fake-engine";
 import { runEpisodePass } from "../episodes/episode-pass";
 import type { ReadTrackAudio } from "../audio/track-audio";
@@ -446,7 +451,7 @@ describe("near-live text with its voices", () => {
   /** One look, the voices it asks for, and the look that reads them. */
   async function look(transcriber: LiveTranscriber): Promise<void> {
     await transcriber.tickOnce();
-    while (await voices?.stepOnce()) /* all of it */;
+    while (await voices?.stepOnce()) /* all of it */ ;
     await transcriber.tickOnce();
   }
 
@@ -590,7 +595,7 @@ describe("near-live text with its voices", () => {
     conditions = { ...conditions, onBattery: true };
     await transcriber.tickOnce();
     expect(diarizer.stops).toBe(1);
-    while (await voices?.stepOnce()) /* nothing */;
+    while (await voices?.stepOnce()) /* nothing */ ;
     expect(diarizer.fed.size).toBe(1);
     conditions = { ...conditions, onBattery: false };
     await look(transcriber);
@@ -652,7 +657,7 @@ describe("near-live text with its voices", () => {
     const transcriber = live();
     await transcriber.tickOnce();
     expect(transcriber.partial(episodeId)?.text).toBe("Bonjour Sondine Bonjour Sondine");
-    while (await voices?.stepOnce()) /* all of it */;
+    while (await voices?.stepOnce()) /* all of it */ ;
     // As the first turn is published, before the line is read again.
     const shown: (string | undefined)[] = [];
     vi.spyOn(states, "push").mockImplementation(() =>
