@@ -50,6 +50,41 @@ function paragraphsOf(segments: readonly TranscriptSegment[]): Paragraph[] {
   return paragraphs;
 }
 
+/**
+ * Whether a paragraph reads the same after the text was written again: an hour
+ * holds hundreds, and only the last ones change.
+ */
+export function readsTheSame(
+  a: Paragraph,
+  before: readonly TranscriptSegment[],
+  b: Paragraph,
+  after: readonly TranscriptSegment[],
+): boolean {
+  if (a.key !== b.key || a.startMs !== b.startMs || a.indexes.length !== b.indexes.length) {
+    return false;
+  }
+  if (
+    a.voice === undefined || b.voice === undefined
+      ? a.voice !== b.voice
+      : !sameVoice(a.voice, b.voice)
+  ) {
+    return false;
+  }
+  return a.indexes.every((index, at) => {
+    const one = before[index];
+    const two = after[index];
+    return (
+      index === b.indexes[at] &&
+      one !== undefined &&
+      two !== undefined &&
+      sentenceKey(one) === sentenceKey(two) &&
+      one.text === two.text &&
+      (one.highlights === two.highlights ||
+        (one.highlights.length === 0 && two.highlights.length === 0))
+    );
+  });
+}
+
 /** What is written, by `voices` (by speaker label) where they are told apart, null elsewhere. */
 export function writtenParagraphs(
   segments: readonly TranscriptSegment[],
