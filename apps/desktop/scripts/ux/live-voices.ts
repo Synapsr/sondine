@@ -241,9 +241,13 @@ try {
     for (const one of seen) appendFileSync(join(run, "screen.jsonl"), `${JSON.stringify(one)}\n`);
   };
   const filming = { on: values.film };
+  /** The player, opened before there was any sound, put away. */
+  const closePlayer = () =>
+    page.click(fr ? "Fermer le lecteur" : "Close the player").catch(() => null);
   /** Each image named by its moment in the recording, in ms. */
   const film = async () => {
     mkdirSync(join(run, "film"));
+    await closePlayer();
     while (filming.on) {
       const at = Date.now() - startedAt;
       writeFileSync(
@@ -264,9 +268,9 @@ try {
       .all();
   let text: ReturnType<typeof stored> = [];
   const filmed = values.film ? film() : null;
-  /** The window in both themes; the player, opened before there was any sound, put away. */
+  /** The window in both themes. */
   const shoot = async (name: string) => {
-    await page.click(fr ? "Fermer le lecteur" : "Close the player").catch(() => null);
+    await closePlayer();
     for (const scheme of ["dark", "light"] as const) {
       await page.colorScheme(scheme);
       await sleep(400);

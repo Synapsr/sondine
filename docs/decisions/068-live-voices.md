@@ -59,9 +59,11 @@ same archive.
   and 2 s more after each sentence so that its end settles at once. Those 2 s
   are noise as faint as the quietest moment just heard: perfect silence beside
   a room's noise made it take two people for one.
-- **Up to eight voices**, the model's own limit. The ninth person gets no
-  number: about two thirds of their words come without a voice, and the rest
-  under someone else's number, with nothing to say so.
+- **Up to eight voices**, the model's own limit. From the ninth person on,
+  nobody gets a number of their own: on a montage of fifteen people, two
+  thirds of their words came under someone else's number, with nothing to say
+  so, a fifth without a voice, and a tenth were not shown. The eight first
+  keep theirs.
 - **Never late.** The diarizer has a loop of its own. A finished sentence
   waits 4 s for its voices, then is read without them, and written again once
   they come. A worker that crashes or hangs is started again after 5 s, 30 s,
@@ -86,3 +88,33 @@ same archive.
   text and its voices are approximate (`get_episode`, `search_transcripts`,
   `list_episodes`).
 - **The anonymous report** (ADR 042) has nothing new.
+
+## Measures
+
+In the whole app, on an M2 with 16 GB, with Parakeet Ultra
+(`bench/results/live-voices-app-2027-01-01.md`):
+
+- **Eight French meetings**: 26.3 % tcpWER, the study's figure, and the right
+  number of voices in all eight.
+- **Delays**: a word is on screen 2.2 s after it is said, as without voices. The
+  written text of a voice comes after 6 s in a meeting (30 s without voices) and
+  10 s in an ordinary call (19 to 23 s). The user's own side of a call is unchanged.
+- **Cost**: 1.1 W of GPU on a 20 min meeting against 2.5 W without voices, whose long
+  sentences are read again and again; 150 MB for the worker. Flat over 87 min.
+- **Beside a local video call**: no image lost, no delay in the text. The
+  picture is synthetic and both sides are on this Mac.
+- **After a pause**, on recordings the rule was not set on: 95.6 % of the speech keeps
+  its number, 0.7 % gets a wrong one.
+
+## Consequences
+
+- Who speaks is gained, not accuracy: in an ordinary call the words have 16.6 to
+  16.9 % errors, against 16.1 to 16.2 % without voices.
+- The next sentence of a person who pauses waits up to 2 s more to be
+  written, never to be on screen.
+- Past eight people the voices are wrong and nothing says it. To look at again if real
+  conversations that large show up.
+- What Sondine's speech detector does not hear, on a faint and far microphone, is in
+  no text, as before.
+- One more process to sign, sandbox and check in the package.
+- When speech.cpp streams a diarizer from its own worker, ours can go.
