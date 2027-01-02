@@ -46,6 +46,8 @@ extraFiles:
     to: Helpers/sondine-aec
   - from: build/stage/Sondine Speech.app
     to: Helpers/Sondine Speech.app
+  - from: build/stage/Sondine Live.app
+    to: Helpers/Sondine Live.app
   - from: build/stage/Sondine Transcribe.app
     to: Helpers/Sondine Transcribe.app
   - from: build/stage/Sondine DiCoW.app
@@ -107,6 +109,7 @@ mac:
     - Contents/Helpers/sondine-lan$
     - Contents/Helpers/sondine-aec$
     - Contents/Helpers/Sondine Speech\.app
+    - Contents/Helpers/Sondine Live\.app
     - Contents/Helpers/Sondine Transcribe\.app
     - Contents/Helpers/Sondine DiCoW\.app
     - Contents/Helpers/Sondine Readable\.app

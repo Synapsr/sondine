@@ -502,7 +502,7 @@ reference configuration, labelled in Settings:
 | VAD               | Silero v6.2 (ONNX Runtime CPU) behind the energy gate                                                                                                                                                            |
 | ASR + diarization | **Nemotron 3.5 Transcribe 30B IQ4_NL** through a resident `speech.cpp worker`: text, native speakers, and word timestamps in one pass                                                                            |
 | Speaker embedding | WeSpeaker ResNet34-LM on Core ML (`sondine-voice`): links one person's voices within a transcript, suggests names (§8)                                                                                           |
-| Near-live ASR     | Parakeet TDT 0.6B v3 in its own speech.cpp worker, on finished speech every 2 s (ADR 019)                                                                                                                        |
+| Near-live ASR     | Parakeet TDT 0.6B v3 in its own speech.cpp worker, on finished speech every 2 s (ADR 019); who is speaking from Nemotron's diarizer, streamed in `sondine-live` (ADR 068)                                        |
 | DiCoW on this Mac | The first run's default on every Mac (ADR 067): speech.cpp's Nemotron diarizer once, then DiCoW v3.3 large (Q8 from 16 GB, Q5 below) in `sondine-dicow-worker`, given the turns, then `sondine-readable`'s marks |
 
 Nemotron 3.5 Transcribe 30B is the only engine Téo has seen diarize French
@@ -961,7 +961,16 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   its pause.
 - Near-live text is stored as a provisional run, replaced only when the final
   analysis publishes; it survives closing the window and a failed final pass.
-- The worker exits when a condition fails, and 60 s after its last request.
+- Voices (ADR 068): with the diarizer's model installed, the speech of an
+  open call (the sound the Mac plays) or of a room (the microphone) also goes
+  to `sondine-live`, speech.cpp's streaming diarizer in a worker of
+  Sondine's own, in a loop apart. Its turns replace the sentences as what
+  the small engine reads, labelled `live/v1`, `live/v2`; a call's microphone
+  is the user's. A video or music is never given to it. Dictation goes
+  first; a worker that is slow, dead or missing leaves the text without
+  voices, never late. A deletion, a private zone or a condition that fails
+  ends the worker, and with it all it knew of a voice: none is ever written.
+- Both workers exit when a condition fails, and 60 s after their last request.
   A binary PCM stream (lower latency) is a later option if measurements
   justify it.
 

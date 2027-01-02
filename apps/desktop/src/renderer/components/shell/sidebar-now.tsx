@@ -6,6 +6,7 @@ import { orpc } from "../../core/orpc";
 import { clock, contextLabel, episodeLength, formatDuration, voicesLabel } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { EndButton } from "../episode/end-episode";
+import type { Saying } from "../episode/live-view";
 import { SKY_MOSS, SkySurface } from "../welcome/sky-surface";
 import { EpisodeAppIcon } from "./app-icon";
 
@@ -21,8 +22,10 @@ const PARTIAL_MS = 1_000;
 /** A sentence being said older than this is stale: three commits went by without it. */
 const FRESH_MS = 6_000;
 
-/** The sentence an open episode is hearing now, while near-live text runs; "" when none. */
-export function useSaying(episodeId: number, open: boolean, live: LiveStatus | undefined): string {
+const NOTHING: Saying = { text: "", speakerLabel: null };
+
+/** The sentence an open episode is hearing now, while near-live text runs. */
+export function useSaying(episodeId: number, open: boolean, live: LiveStatus | undefined): Saying {
   const following = open && live?.enabled === true && live.state === "ready";
   // Transcribed again by core at each 2 s of audio.
   const partial = useQuery(
@@ -34,7 +37,7 @@ export function useSaying(episodeId: number, open: boolean, live: LiveStatus | u
   );
   const data = partial.data ?? null;
   // A line from before a pause in following, or older than a few commits, is not shown.
-  return following && data !== null && Date.now() - data.atMs < FRESH_MS ? data.text : "";
+  return following && data !== null && Date.now() - data.atMs < FRESH_MS ? data : NOTHING;
 }
 
 export function SidebarNow({ compact }: { compact: boolean }) {
@@ -79,7 +82,7 @@ function LiveDot() {
  */
 function NowCard({ episode, live }: { episode: EpisodeSummary; live: LiveStatus | undefined }) {
   const detail = useQuery(orpc.episodes.get.queryOptions({ input: { episodeId: episode.id } }));
-  const saying = useSaying(episode.id, true, live);
+  const saying = useSaying(episode.id, true, live).text;
   const last = saying === "" ? (detail.data?.segments.at(-1)?.text ?? "") : saying;
   const voices = voicesLabel(episode);
   return (

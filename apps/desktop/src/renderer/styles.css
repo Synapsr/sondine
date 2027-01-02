@@ -740,8 +740,11 @@ html:active-view-transition-type(welcome-done) * {
   }
 }
 
+/* `backwards`, never `both`: an ended animation that still holds its end is
+   kept by the page, one per sentence of a live text, and each frame pays for
+   all of them (bench/results/live-voices-app-2027-01-01.md). */
 .chat-step-in {
-  animation: chat-step-in 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: chat-step-in 320ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
 }
 @keyframes chat-step-in {
   from {

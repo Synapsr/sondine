@@ -186,12 +186,13 @@ export const MAX_OPEN_TAIL_MS = 30_000;
 /**
  * The sentences still being said (open region slices), each up to what is
  * imported (`watermarks`, by run), with its pre-roll, minus deleted ranges,
- * at most the last `MAX_OPEN_TAIL_MS`: what near-live text shows as the line
+ * at most the last `maxMs`: what near-live text shows as the line
  * being said, until the sentence ends and becomes a unit.
  */
 export function openLiveTails(
   input: AnalysisInput,
   watermarks: ReadonlyMap<number, number>,
+  maxMs = MAX_OPEN_TAIL_MS,
 ): LiveUnit[] {
   const tails: LiveUnit[] = [];
   for (const region of input.regions) {
@@ -200,11 +201,7 @@ export function openLiveTails(
     const pre =
       region.sliceStart <= region.sampleStart ? Math.round((speechPreRollMs * rate) / 1000) : 0;
     const to = watermarks.get(region.trackRunId) ?? 0;
-    const from = Math.max(
-      0,
-      region.sliceStart - pre,
-      to - Math.round((MAX_OPEN_TAIL_MS * rate) / 1000),
-    );
+    const from = Math.max(0, region.sliceStart - pre, to - Math.round((maxMs * rate) / 1000));
     if (to - from < rate) continue;
     const working: WorkingExtent = {
       trackRunId: region.trackRunId,

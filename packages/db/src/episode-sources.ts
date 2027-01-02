@@ -196,7 +196,7 @@ export interface SelfSpeaker {
 }
 
 /**
- * The `self` speaker of each episode in its current transcript: the voice the
+ * The `self` speaker of each episode in its current transcript, near-live text included: the voice the
  * user named as themselves, else, in a call or a dictation, the microphone
  * voice that speaks most (`selfSpeakerLabel` in @sondine/core) unless the
  * user named that voice as someone else. A guess never names anyone. Episodes without one are
@@ -212,7 +212,7 @@ export function loadSelfSpeakers(
   const rows = db
     .statement(
       `SELECT e.id, e.context, ea.run_id FROM episodes e
-       JOIN episode_analysis ea ON ea.episode_id = e.id AND ea.stage = 'asr'
+       JOIN episode_analysis ea ON ea.episode_id = e.id AND ea.stage IN ('asr', 'asr_live')
        WHERE e.id IN (SELECT value FROM json_each(?))`,
     )
     .all(JSON.stringify(episodeIds));

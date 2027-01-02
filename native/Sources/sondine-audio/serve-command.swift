@@ -97,8 +97,9 @@ enum ServeCommand {
         }
         engine.start()
         for problem in problems { engine.report(problem) }
-        // Fake hardware has no IO thread of its own: feed it a steady signal.
-        let fakeSignal = (environment.hal as? FakeAudioHardware).map(FakeSignalDriver.init(hal:))
+        // Fake hardware has no IO thread of its own: feed it a steady signal, or a lab's recordings.
+        let sounds = FakeSounds(folder: ProcessInfo.processInfo.environment["SONDINE_FAKE_SOUNDS"])
+        let fakeSignal = (environment.hal as? FakeAudioHardware).map { FakeSignalDriver(hal: $0, sounds: sounds) }
         fakeSignal?.start()
         fputs("sondine-audio: serving session \(engine.sessionId.uuidString.lowercased()) pid \(getpid())\n", stderr)
 
@@ -167,7 +168,7 @@ enum ServeCommand {
             hal.setProcessIO(player, input: false, output: true, outputDevices: ["BuiltInSpeakerDevice"])
             return CaptureEnvironment(
                 hal: hal,
-                introspection: DarwinProcessIntrospection(),
+                introspection: FakeCallIntrospection(),
                 permissions: FakePermissionProbe(),
                 speechHold: FakeSpeechHold(),
                 powerEvents: FakeSystemPowerEvents(),

@@ -9,9 +9,9 @@
 // proves the sandbox at run time: Metal works, the models folder is
 // readable, writes outside its container and reads of the database are
 // denied, and a twin signed with its entitlements cannot connect out.
-// transcribe.cpp's worker (ADR 056) and DiCoW's (ADR 067) get the same
-// entitlements, and the same proof that they run sandboxed and read only the
-// models folder; so does sondine-readable, DiCoW's capitals and punctuation
+// transcribe.cpp's worker (ADR 056), DiCoW's (ADR 067) and the live voices'
+// (ADR 068) get the same entitlements, and the same proof that they run
+// sandboxed and read only the models folder; so does sondine-readable, DiCoW's capitals and punctuation
 // (ADR 067), with ONNX Runtime's license beside it.
 // Usage: node scripts/check-package.mjs [--app <Sondine.app>] [--release] [--ad-hoc | --unsigned]
 import { spawn, spawnSync } from "node:child_process";
@@ -41,6 +41,7 @@ import { parseArgs } from "node:util";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { LLAMA_CPP_RUNTIME } from "../../../packages/engines/src/llama-cpp/runtime.ts";
 import { SPEECH_CPP_RUNTIME } from "../../../packages/engines/src/speech-cpp/runtime.ts";
+import { LIVE_RUNTIME } from "../../../packages/engines/src/live-voices/runtime.ts";
 import { DICOW_NATIVE_RUNTIME } from "../../../packages/engines/src/dicow-native/runtime.ts";
 import { READABLE_RUNTIME } from "../../../packages/engines/src/dicow-native/readable-runtime.ts";
 import { TRANSCRIBE_CPP_RUNTIME } from "../../../packages/engines/src/transcribe-cpp/runtime.ts";
@@ -427,6 +428,54 @@ check(
       `(whisper.cpp ${DICOW_NATIVE_RUNTIME.version}, ${DICOW_NATIVE_RUNTIME.revision}, patch ${DICOW_NATIVE_RUNTIME.patch.sha256})`,
     ),
   `DiCoW app launches and reports whisper.cpp ${DICOW_NATIVE_RUNTIME.version} at its revision, with the pinned patch`,
+);
+
+// Sondine's live worker (ADR 068), who is speaking as it is said, and
+// speech.cpp's library beside it, the pinned file but for its signature.
+const liveApp = `${app}/Contents/Helpers/${LIVE_RUNTIME.app}`;
+const live = `${liveApp}/Contents/MacOS/${LIVE_RUNTIME.executable}`;
+const liveLibrary = `${liveApp}/Contents/Frameworks/${SPEECH_CPP_RUNTIME.library.name}`;
+let liveRuns = true;
+try {
+  accessSync(live, constants.X_OK);
+} catch {
+  liveRuns = false;
+}
+check(liveRuns, `Contents/Helpers/${LIVE_RUNTIME.app} runs ${LIVE_RUNTIME.executable}`);
+const liveInfo = (key) => {
+  const result = run("plutil", [
+    "-extract",
+    key,
+    "raw",
+    "-o",
+    "-",
+    `${liveApp}/Contents/Info.plist`,
+  ]);
+  return result.ok ? result.stdout.trim() : null;
+};
+check(
+  liveInfo("CFBundleIdentifier") === LIVE_RUNTIME.identifier &&
+    liveInfo("CFBundleExecutable") === LIVE_RUNTIME.executable &&
+    liveInfo("LSUIElement") === "true",
+  `live app is ${LIVE_RUNTIME.identifier}, without a Dock icon`,
+);
+check(existsSync(liveLibrary), `live app ships ${SPEECH_CPP_RUNTIME.library.name}`);
+for (const notice of SPEECH_CPP_RUNTIME.notices) {
+  const path = `${liveApp}/Contents/Resources/${notice.file}`;
+  check(
+    existsSync(path) &&
+      createHash("sha256").update(readFileSync(path)).digest("hex") === notice.sha256,
+    `live app ships ${notice.file}`,
+  );
+}
+// From the package: it loads the library its signature allows, or does not start.
+const liveVersion = liveRuns ? run(live, ["--version"]) : null;
+check(
+  liveVersion?.ok === true &&
+    liveVersion.stdout.includes(
+      `(speech.cpp ${SPEECH_CPP_RUNTIME.version}, ${SPEECH_CPP_RUNTIME.revision})`,
+    ),
+  `live app launches on speech.cpp ${SPEECH_CPP_RUNTIME.version} at its revision`,
 );
 
 // DiCoW's capitals and punctuation (ADR 067): sondine-readable on ONNX
@@ -932,6 +981,35 @@ if (!values.unsigned) {
   if (values.release) {
     check(/Timestamp=/.test(dicowFlags), "DiCoW app signed with a secure timestamp");
   }
+  // ADR 068: who is speaking, live, the same entitlements as the speech app's.
+  check(
+    JSON.stringify(entitlements(liveApp)) === JSON.stringify(speechEntitlements),
+    "live app has only App Sandbox and read-only access to ~/Library/Application Support/Sondine/models/",
+  );
+  const liveFlags = flags(liveApp);
+  check(
+    liveFlags.includes(`Identifier=${LIVE_RUNTIME.identifier}`) &&
+      /Info\.plist entries=\d+/.test(liveFlags),
+    `live app signed as ${LIVE_RUNTIME.identifier}, Info.plist bound`,
+  );
+  if (!values["ad-hoc"]) {
+    // Library validation: under the hardened runtime, the library loads only
+    // from the app's own team. An ad hoc signature has none, and no hardened
+    // runtime either (live-worker.mjs).
+    const libraryFlags = flags(liveLibrary);
+    for (const [what, its] of [
+      ["live app", liveFlags],
+      ["live app's library", libraryFlags],
+    ]) {
+      check(
+        its.includes("TeamIdentifier=P5G8WAJ2G2") && /flags=0x\w*\(.*runtime.*\)/.test(its),
+        `${what} signed by team P5G8WAJ2G2, hardened runtime`,
+      );
+      if (values.release) {
+        check(/Timestamp=/.test(its), `${what} signed with a secure timestamp`);
+      }
+    }
+  }
   // ADR 067: DiCoW's capitals and punctuation, the same entitlements as the DiCoW app's.
   const readableEntitlements = entitlements(readableApp);
   check(
@@ -1124,6 +1202,9 @@ if (!values.unsigned) {
     await checkWorkerSandbox("transcribe app", transcribe, join(homedir(), modelsFolder));
   }
   if (dicowRuns) await checkWorkerSandbox("DiCoW app", dicow, join(homedir(), modelsFolder));
+  if (liveRuns) {
+    await checkWorkerSandbox("live app", live, join(homedir(), modelsFolder), "load_failed");
+  }
   if (readableRuns) await checkReadableSandbox(join(homedir(), modelsFolder));
 }
 
@@ -1353,12 +1434,12 @@ async function checkSpeechSandbox(modelsDir) {
 
 /**
  * Runs a packaged worker of Sondine's own (the transcribe app, ADR 056; the
- * DiCoW app, ADR 067) under its sandbox on a FIFO in the models folder: it
+ * DiCoW app, ADR 067; the live app, ADR 068) under its sandbox on a FIFO in the models folder: it
  * waits on the file (it may read there), the sandbox probe sees it sandboxed
  * with writes and DNS denied, and fed bytes that are not a model it stops
- * with `fatal` `model_file`.
+ * with `fatal` and the code `refusal`.
  */
-async function checkWorkerSandbox(label, executable, modelsDir) {
+async function checkWorkerSandbox(label, executable, modelsDir, refusal = "model_file") {
   const work = mkdtempSync(join(tmpdir(), "sondine-check-"));
   mkdirSync(modelsDir, { recursive: true });
   const probeDir = mkdtempSync(join(modelsDir, ".check-package-"));
@@ -1398,6 +1479,12 @@ async function checkWorkerSandbox(label, executable, modelsDir) {
         join(modelsDir, "check"),
         "denied",
         `${label} cannot write in the models folder`,
+      ],
+      [
+        "file-write-create",
+        "/private/tmp/sondine-check",
+        "denied",
+        `${label} cannot write in /tmp`,
       ],
       [
         "file-read-data",
@@ -1442,8 +1529,8 @@ async function checkWorkerSandbox(label, executable, modelsDir) {
     }
     const code = await Promise.race([exited, sleep(10_000).then(() => "timeout")]);
     check(
-      code === 1 && /"type":"fatal".*"code":"model_file"/.test(stdout),
-      `${label} read that file and refused it as a model (fatal model_file)`,
+      code === 1 && new RegExp(`"type":"fatal".*"code":"${refusal}"`).test(stdout),
+      `${label} read that file and refused it as a model (fatal ${refusal})`,
     );
   } finally {
     child?.kill("SIGKILL");

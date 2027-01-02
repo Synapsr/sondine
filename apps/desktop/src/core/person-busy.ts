@@ -15,6 +15,8 @@ export class PersonBusy extends Context.Service<
     readonly register: (kind: BusyKind, probe: () => boolean) => void;
     /** A call first: it lasts longer than a dictation. Null for neither. */
     readonly now: () => BusyKind | null;
+    /** A dictation goes on, in a call or not: what computes for near-live text waits (ADR 068). */
+    readonly dictating: () => boolean;
   }
 >()("sondine/core/PersonBusy") {}
 
@@ -34,5 +36,6 @@ export const personBusyLayer = Layer.sync(PersonBusy, () => {
       probes.push({ kind, probe });
     },
     now: () => (going("call") ? "call" : going("dictation") ? "dictation" : null),
+    dictating: () => going("dictation"),
   });
 });

@@ -160,6 +160,33 @@ export function readableExecutable(): string | null {
   return existsSync(staged) ? staged : null;
 }
 
+const LIVE_APP = "Sondine Live.app";
+const LIVE_WORKER = "sondine-live";
+
+/**
+ * Who is speaking in the near-live text (ADR 068). Packaged: the sandboxed
+ * `Sondine Live.app`. Development: `SONDINE_LIVE_BINARY` when set, else the
+ * app staged by the last `pnpm build:live` or `pnpm build:mac`, else none and
+ * near-live text names no voice.
+ */
+export function liveExecutable(): string | null {
+  if (app.isPackaged) {
+    return join(process.resourcesPath, "..", "Helpers", LIVE_APP, "Contents", "MacOS", LIVE_WORKER);
+  }
+  const override = process.env.SONDINE_LIVE_BINARY;
+  if (override !== undefined && override !== "") return override;
+  const staged = join(
+    app.getAppPath(),
+    "build",
+    "stage",
+    LIVE_APP,
+    "Contents",
+    "MacOS",
+    LIVE_WORKER,
+  );
+  return existsSync(staged) ? staged : null;
+}
+
 const TEXT_APP = "Sondine Text.app";
 /** Its bundle id: the sandbox gives it `~/Library/Containers/<id>/Data/tmp` for its socket. */
 const TEXT_BUNDLE_ID = "app.sondine.text";

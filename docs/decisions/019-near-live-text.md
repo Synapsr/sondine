@@ -1,6 +1,8 @@
 # 019 — Near-live text
 
-Status: Accepted — 2026-11-08
+Status: Accepted — 2026-11-08. Amended by ADR 068 (proposed, 2027-01-01): in
+a call and in the room, the text carries its voices when the diarizer's model
+is installed
 
 ## Context
 
@@ -73,6 +75,7 @@ Nemotron; it drops overlapping speech and has no speakers.
   audio must reach the engine as it comes: a streaming engine (Apple's
   SpeechAnalyzer, Kyutai STT), to be benched if this is not enough.
 - Live text is searchable and agents read it, flagged by
-  `EpisodeSummary.live`; it carries no voices to name and cannot be edited.
+  `EpisodeSummary.live`; it cannot be edited, and its voices (ADR 068) cannot
+  be named.
 - Not measured yet: Parakeet's peak memory and energy beside Nemotron, and
   speech-to-screen latency in a long multi-track call (the exit criterion).

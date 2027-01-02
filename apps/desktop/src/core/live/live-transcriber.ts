@@ -6,8 +6,9 @@ import {
   type Database,
   episodesWithoutText,
   removeLiveText,
-  findDeletedRanges,
+  intersectsDeletedRange,
   liveEnabled,
+  liveVoiceLabel,
   loadAnalysisInput,
   loadOpenEpisodes,
   loadOpenRunClocks,
@@ -28,6 +29,17 @@ import {
   type RequestPlan,
 } from "../analysis/requests";
 import type { ReadTrackAudio } from "../audio/track-audio";
+import {
+  afterSentences,
+  onSide,
+  speechOf,
+  stretches,
+  voicedExtents,
+  voicedUnits,
+  voiceSide,
+  type VoicedUnit,
+} from "./live-plan";
+import type { LiveVoices, VoicesTarget } from "./live-voices";
 
 // Near-live text (architecture §10, ADR 019), when the user turns it on:
 // every 2 s, the commit cadence, the finished speech of the episodes open in
@@ -37,6 +49,10 @@ import type { ReadTrackAudio } from "../audio/track-audio";
 // on its own terms. Units are cached by their exact samples, so a sentence
 // is sent once; a deletion anywhere throws the cache away, and work started
 // before it is dropped. Never logs text or audio.
+//
+// Where the live diarizer runs (ADR 068), a sentence of its side is read turn
+// by turn, each under its voice, and waits a few seconds for them at most;
+// without it, or late, the sentence is read whole as before.
 
 export interface LiveTiming {
   readonly tickMs: number;
@@ -80,6 +96,8 @@ export interface LiveDeps {
   readonly demanded?: () => ReadonlySet<number>;
   /** What was just read of a demanded episode: a finished unit, or the sentence being said. */
   readonly onRead?: (episodeId: number, segments: readonly SegmentInput[]) => void;
+  /** Who is speaking (ADR 068); absent, nobody is told apart. */
+  readonly voices?: LiveVoices;
   readonly log: {
     info(event: string, fields?: Fields): void;
     warn(event: string, fields?: Fields): void;
@@ -89,8 +107,14 @@ export interface LiveDeps {
 }
 
 const LIVE_REQUEST = "live";
+/** In a call whose voices are told apart, the user's microphones are one speaker. */
+const CALL_MICROPHONE = "live/mic";
+/** A sentence still being said may outlast what its line shows again. */
+const WHOLE_TAIL_MS = 24 * 3_600_000;
 /** A failed request is tried again after this long. */
 const RETRY_MS = 30_000;
+/** Less than this said after the last turn shows no line yet. */
+const SHORTEST_LINE = 8_000;
 /** Ticks a closed run's unit waits for samples that may still be imported. */
 const MAX_CLOSED_WAITS = 30;
 
@@ -125,8 +149,10 @@ export class LiveTranscriber {
   /** Each open episode's sentence being said, in memory only: replaced at each commit. */
   private readonly partials = new Map<
     number,
-    { readonly key: string; readonly text: string; readonly atMs: number }
+    { readonly segments: readonly SegmentInput[]; readonly atMs: number; readonly tail: LiveUnit }
   >();
+  /** How far each run's text is published, by run: the sentence being said begins after it. */
+  private readonly written = new Map<number, number>();
   private epoch: number;
   private lastRequestAt = 0;
   private requests = 0;
@@ -149,6 +175,7 @@ export class LiveTranscriber {
     this.controller.abort();
     this.wake();
     await this.loop;
+    await this.deps.voices?.stop();
     await this.deps
       .engine()
       ?.unload()
@@ -254,6 +281,7 @@ export class LiveTranscriber {
     let worked = false;
     /** Open episodes, newest first: their sentence being said goes after every finished one. */
     const following: number[] = [];
+    const targets: VoicesTarget[] = [];
     const kept = new Set<string>();
     // Newest first, so a backlog never holds back what is being said now.
     const demanded = this.deps.demanded?.() ?? new Set<number>();
@@ -272,7 +300,7 @@ export class LiveTranscriber {
         this.drop(episodeId);
         continue;
       }
-      const units = planLiveUnits(input);
+      const { units, target, waiting } = this.plan(input, watermarks);
       for (const unit of units) kept.add(unit.key);
       const ready = units.filter((unit) => isReady(unit, input, watermarks));
       for (const unit of ready.toSorted((a, b) => b.sampleStart - a.sampleStart)) {
@@ -305,12 +333,15 @@ export class LiveTranscriber {
       if (
         input.state !== "open" &&
         outcome !== "retry" &&
+        !waiting &&
         units.every((unit) => this.cache.has(unit.key) || this.skipped.has(unit.key))
       ) {
         // Its last live text is out: the final pass takes it from here.
         this.drop(episodeId);
-      }
+      } else if (target !== null) targets.push(target);
     }
+    if (this.demandOnly) this.deps.voices?.rest();
+    else this.deps.voices?.follow(targets);
     for (const episodeId of following) {
       if (budget <= 0) break;
       budget -= await this.follow(
@@ -343,10 +374,70 @@ export class LiveTranscriber {
     this.setState("ready");
   }
 
+  /**
+   * What an episode's text is made of now: its finished sentences, and on the
+   * side whose voices are told apart, its turns. `waiting`: a sentence's
+   * voices are still to come.
+   */
+  private plan(
+    input: AnalysisInput,
+    watermarks: ReadonlyMap<number, number>,
+  ): {
+    readonly units: readonly VoicedUnit[];
+    readonly target: VoicesTarget | null;
+    readonly waiting: boolean;
+  } {
+    const sentences = planLiveUnits(input);
+    const { voices } = this.deps;
+    const side = this.demandOnly ? null : voiceSide(input.context);
+    if (voices === undefined || side === null) {
+      return { units: sentences, target: null, waiting: false };
+    }
+    const tails = afterSentences(
+      openLiveTails(input, watermarks, WHOLE_TAIL_MS).filter((tail) => !this.holdsDeleted(tail)),
+      sentences,
+    );
+    const stretchOf = stretches([...sentences, ...tails]);
+    const isDone = (unit: LiveUnit) => isReady(unit, input, watermarks);
+    const extents = voicedExtents(input, side, sentences, tails, isDone, watermarks);
+    const target = { episodeId: input.episodeId, extents };
+    voices.know(target);
+    const turns = voices.turns(input.episodeId);
+    const starts = new Map(extents.map((extent) => [extent.from, extent.startMs]));
+    let waiting = false;
+    const units = sentences.flatMap((unit): readonly VoicedUnit[] => {
+      if (!onSide(unit.trackKey, side)) return [unit];
+      const state = isDone(unit)
+        ? voices.stateOf(
+            input.episodeId,
+            unit.key,
+            { trackRunId: unit.trackRunId, from: unit.sampleStart, to: unit.sampleEnd },
+            starts.get(unit.sampleStart) ?? 0,
+          )
+        : "pending";
+      if (state === "pending") waiting = true;
+      return voicedUnits(unit, state, turns, stretchOf(unit), speechOf(input, unit.trackRunId));
+    });
+    for (const tail of tails) {
+      if (!onSide(tail.trackKey, side)) continue;
+      units.push(...voicedUnits(tail, "pending", turns, stretchOf(tail), []));
+    }
+    return { units, target, waiting };
+  }
+
   /** The sentence an open episode is hearing now, as far as it is imported; null when none. */
-  partial(episodeId: number): { readonly text: string; readonly atMs: number } | null {
+  partial(episodeId: number): {
+    readonly text: string;
+    readonly atMs: number;
+    readonly speakerLabel: string | null;
+  } | null {
     const partial = this.partials.get(episodeId);
-    return partial === undefined ? null : { text: partial.text, atMs: partial.atMs };
+    if (partial === undefined) return null;
+    // Both asked when read: a voice is known a moment after its words, and
+    // words just published are not said again after themselves.
+    const { segments, atMs, tail } = partial;
+    const text = wordsAfter(segments, tail.sampleRate, this.written.get(tail.trackRunId) ?? 0);
+    return { text, atMs, speakerLabel: this.sayingLabel(episodeId, tail) };
   }
 
   /**
@@ -388,11 +479,7 @@ export class LiveTranscriber {
     this.followed.set(episodeId, newest.key);
     if (demanded) this.deps.onRead?.(episodeId, segments);
     if (this.demandOnly) return sentMs;
-    const text = segments
-      .map((segment) => segment.text)
-      .join(" ")
-      .trim();
-    this.partials.set(episodeId, { key: newest.key, text, atMs: this.now() });
+    this.partials.set(episodeId, { segments, atMs: this.now(), tail: newest });
     return sentMs;
   }
 
@@ -401,19 +488,52 @@ export class LiveTranscriber {
     const { db } = this.deps;
     const input = loadAnalysisInput(db, episodeId);
     if (input === null || input.state !== "open") return null;
+    const side = this.demandOnly ? null : voiceSide(input.context);
+    const turns = this.deps.voices?.turns(episodeId) ?? [];
     const newest = openLiveTails(input, watermarks)
+      .flatMap((tail) => {
+        // The turns already out are read: the line goes on after them.
+        const from = turns
+          .filter((turn) => turn.trackRunId === tail.trackRunId && turn.from < tail.sampleEnd)
+          .reduce((end, turn) => Math.max(end, turn.to), tail.sampleStart);
+        if (side === null || !onSide(tail.trackKey, side) || from === tail.sampleStart) {
+          return [tail];
+        }
+        if (tail.sampleEnd - from < SHORTEST_LINE) return [];
+        return [
+          { ...tail, sampleStart: from, key: `${tail.trackRunId}:${from}:${tail.sampleEnd}` },
+        ];
+      })
       .map((tail) => ({ tail, endMs: wallMsAtSample(db, tail.trackRunId, tail.sampleEnd) }))
       .toSorted((a, b) => b.endMs - a.endMs)[0]?.tail;
-    if (newest === undefined) return null;
-    // The analysis input looks for tombstones near an open region's start only: look over all of it.
-    const deleted = findDeletedRanges(db, {
-      trackRunId: newest.trackRunId,
-      sampleStart: newest.sampleStart,
-      sampleEnd: newest.sampleEnd,
-      wallStartMs: wallMsAtSample(db, newest.trackRunId, newest.sampleStart),
-      wallEndMs: wallMsAtSample(db, newest.trackRunId, newest.sampleEnd),
+    return newest === undefined || this.holdsDeleted(newest) ? null : newest;
+  }
+
+  /**
+   * Deleted speech in a sentence still being said: the analysis input looks
+   * for tombstones near an open region's start only, so all of it is looked over.
+   */
+  private holdsDeleted(tail: LiveUnit): boolean {
+    const { db } = this.deps;
+    return intersectsDeletedRange(db, {
+      trackRunId: tail.trackRunId,
+      sampleStart: tail.sampleStart,
+      sampleEnd: tail.sampleEnd,
+      wallStartMs: wallMsAtSample(db, tail.trackRunId, tail.sampleStart),
+      wallEndMs: wallMsAtSample(db, tail.trackRunId, tail.sampleEnd),
     });
-    return deleted.length === 0 ? newest : null;
+  }
+
+  /** Whose sentence is being said, where voices are told apart; null until it is known. */
+  private sayingLabel(episodeId: number, tail: LiveUnit): string | null {
+    const { voices } = this.deps;
+    if (voices === undefined || voices.turns(episodeId).length === 0) return null;
+    // Turns are known, so this conversation has a side: the played one, or the microphone's.
+    if (!voices.hears(episodeId, tail.trackRunId)) {
+      return tail.trackKey.startsWith("input:") ? CALL_MICROPHONE : null;
+    }
+    const voice = voices.speaking(episodeId, tail.trackRunId);
+    return voice === null ? null : liveVoiceLabel(voice);
   }
 
   /** Why live text cannot run now, or null. */
@@ -442,6 +562,7 @@ export class LiveTranscriber {
     this.followed.clear();
     if (engine !== null && engine.state() !== "absent")
       await engine.unload().catch(() => undefined);
+    this.deps.voices?.rest();
     this.setState(state);
   }
 
@@ -449,7 +570,7 @@ export class LiveTranscriber {
   private async transcribe(
     engine: AsrEngine,
     readAudio: ReadTrackAudio,
-    unit: LiveUnit,
+    unit: VoicedUnit,
     closed: boolean,
     signal: AbortSignal,
   ): Promise<readonly SegmentInput[] | null> {
@@ -480,7 +601,10 @@ export class LiveTranscriber {
         },
         { signal },
       );
-      const label = `${unit.trackKey}/${LIVE_REQUEST}/1`;
+      const label =
+        unit.voice === undefined
+          ? `${unit.trackKey}/${LIVE_REQUEST}/1`
+          : liveVoiceLabel(unit.voice);
       return mapResult(planOf(unit), result, {
         wallMsAt: (trackRunId, sample) => wallMsAtSample(this.deps.db, trackRunId, sample),
       }).map((segment) => ({ ...segment, speakerLabel: label }));
@@ -511,7 +635,7 @@ export class LiveTranscriber {
     return true;
   }
 
-  private publish(input: AnalysisInput, ready: readonly LiveUnit[]): "done" | "retry" {
+  private publish(input: AnalysisInput, ready: readonly VoicedUnit[]): "done" | "retry" {
     // Checked again after the engine's answer: a zone may have come on meanwhile.
     if (this.withoutText(input.episodeId)) {
       this.drop(input.episodeId);
@@ -522,7 +646,15 @@ export class LiveTranscriber {
     const keys = included.map((unit) => unit.key).toSorted();
     const signature = `${input.inputGeneration}|${keys.join(",")}`;
     if (this.published.get(input.episodeId) === signature) return "done";
-    const segments = included.flatMap((unit) => this.cache.get(unit.key) ?? []);
+    const voiced = included.some((unit) => unit.voice !== undefined);
+    const segments = included.flatMap((unit) => {
+      const read = this.cache.get(unit.key) ?? [];
+      if (!voiced || unit.voice !== undefined) return read;
+      // Next to voices told apart, a sentence without one is the user's in a
+      // call's microphone, and nobody's elsewhere.
+      const mine = input.context === "call" && unit.trackKey.startsWith("input:");
+      return read.map((segment) => ({ ...segment, speakerLabel: mine ? CALL_MICROPHONE : null }));
+    });
     const plans = included.map(planOf);
     // Played sound comes back on the mic: recomputed from every unit's raw text each time.
     const echo = removeEcho(segments, { ...echoTracks(plans), sampleRate: 16_000 });
@@ -551,6 +683,9 @@ export class LiveTranscriber {
         segments: result.segmentCount,
       });
       this.published.set(input.episodeId, signature);
+      for (const { trackRunId, sampleEnd } of included) {
+        this.written.set(trackRunId, Math.max(this.written.get(trackRunId) ?? 0, sampleEnd));
+      }
       this.revision += 1;
       this.deps.onState(this.state, this.revision);
       return "done";
@@ -575,6 +710,7 @@ export class LiveTranscriber {
     this.published.delete(episodeId);
     this.partials.delete(episodeId);
     this.followed.delete(episodeId);
+    this.deps.voices?.drop(episodeId);
   }
 
   private forget(epoch: number): void {
@@ -585,7 +721,9 @@ export class LiveTranscriber {
     this.waits.clear();
     this.skipped.clear();
     this.partials.clear();
+    this.written.clear();
     this.followed.clear();
+    this.deps.voices?.deleted();
   }
 
   private setState(state: LiveState): void {
@@ -594,6 +732,20 @@ export class LiveTranscriber {
     this.state = state;
     this.deps.onState(state, this.revision);
   }
+}
+
+/** The words of a sentence being said that begin after `sample`. */
+function wordsAfter(segments: readonly SegmentInput[], rate: number, sample: number): string {
+  return segments
+    .flatMap(({ text, words, sampleStart, sampleEnd }) => {
+      if (sampleStart >= sample) return [text];
+      if (sampleEnd <= sample) return [];
+      const from = ((sample - sampleStart) * 1000) / rate;
+      const first = words?.find((word) => (word.startMs + word.endMs) / 2 >= from);
+      return first === undefined ? [] : [text.slice(first.charStart)];
+    })
+    .join(" ")
+    .trim();
 }
 
 function runClosed(unit: LiveUnit, input: AnalysisInput): boolean {

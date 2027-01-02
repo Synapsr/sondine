@@ -42,6 +42,8 @@ export interface CoreConfigShape {
   readonly dicowBinary: string | null;
   /** Sondine Readable.app's sondine-readable (ADR 067), or null: DiCoW's text stays as it writes it. */
   readonly readableBinary: string | null;
+  /** Sondine Live.app's worker (ADR 068), or null: near-live text names no voice. */
+  readonly liveBinary: string | null;
   /** llama-server and its socket, or null: the journal then waits for one (ADR 028). */
   readonly textServer: { readonly binary: string; readonly socket: string } | null;
   /** sondine-voice and its model, or null: voices are named but never suggested. */
@@ -104,6 +106,7 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
     transcribeBinary: args.transcribeBinary,
     dicowBinary: args.dicowBinary,
     readableBinary: args.readableBinary,
+    liveBinary: args.liveBinary,
     textServer:
       args.textServer === null || args.textSocket === null
         ? null
@@ -168,6 +171,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "transcribe-binary": { type: "string" },
       "dicow-binary": { type: "string" },
       "readable-binary": { type: "string" },
+      "live-binary": { type: "string" },
       "voice-binary": { type: "string" },
       "aec-binary": { type: "string" },
       "annotate-binary": { type: "string" },
@@ -202,6 +206,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     transcribeBinary: values["transcribe-binary"] ?? null,
     dicowBinary: values["dicow-binary"] ?? null,
     readableBinary: values["readable-binary"] ?? null,
+    liveBinary: values["live-binary"] ?? null,
     voiceBinary: values["voice-binary"] ?? null,
     voiceModel: values["voice-model"] ?? null,
     aecBinary: values["aec-binary"] ?? null,

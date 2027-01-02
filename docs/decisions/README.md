@@ -73,3 +73,4 @@ and link the replacement.
 | [065](065-annotating-a-call.md)             | Annotating a call: the screen filmed while you speak, ⇧ to draw         | Proposed |
 | [066](066-dicow-compute-engine.md)          | DiCoW + Nemotron-3-Diarization as a lightweight compute engine          | Proposed |
 | [067](067-dicow-on-this-mac.md)             | DiCoW on this Mac: the efficient transcription (replaces 062's engines) | Proposed |
+| [068](068-live-voices.md)                   | Live voices: who is speaking, in the near-live text                     | Proposed |

@@ -491,6 +491,8 @@ export const CoreArguments = z.strictObject({
   dicowBinary: z.string().min(1).nullable().default(null),
   /** Sondine Readable.app's sondine-readable, DiCoW's capitals and punctuation (ADR 067); null without one. */
   readableBinary: z.string().min(1).nullable().default(null),
+  /** Sondine Live.app's worker, who is speaking in near-live text (ADR 068); null without one. */
+  liveBinary: z.string().min(1).nullable().default(null),
   /** sondine-voice and its WeSpeaker model; null when this build has none (see main/paths.ts). */
   voiceBinary: z.string().min(1).nullable(),
   voiceModel: z.string().min(1).nullable(),
@@ -545,6 +547,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.transcribeBinary === null ? [] : [`--transcribe-binary=${args.transcribeBinary}`]),
     ...(args.dicowBinary === null ? [] : [`--dicow-binary=${args.dicowBinary}`]),
     ...(args.readableBinary === null ? [] : [`--readable-binary=${args.readableBinary}`]),
+    ...(args.liveBinary === null ? [] : [`--live-binary=${args.liveBinary}`]),
     ...(args.voiceBinary === null ? [] : [`--voice-binary=${args.voiceBinary}`]),
     ...(args.voiceModel === null ? [] : [`--voice-model=${args.voiceModel}`]),
     ...(args.aecBinary === null ? [] : [`--aec-binary=${args.aecBinary}`]),

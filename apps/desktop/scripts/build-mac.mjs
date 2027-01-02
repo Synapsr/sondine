@@ -6,6 +6,10 @@
 //      pinned release archive (downloaded once into ~/Library/Caches, checked
 //      by sha256) with its licenses, and signs it with its own entitlements
 //      (ADR 016),
+//   3-. builds Sondine's live worker, who is speaking as it is said, on the
+//      same archive's library, stages them as build/stage/Sondine Live.app
+//      (scripts/live-worker.mjs) and signs the library, then the app with its
+//      own entitlements (ADR 068),
 //   3'. builds transcribe.cpp from its pinned revision and Sondine's worker for
 //      the dictation models, stages them as build/stage/Sondine Transcribe.app
 //      (scripts/transcribe-worker.mjs) and signs it with its own entitlements
@@ -90,6 +94,8 @@ import { WESPEAKER_MODEL } from "../../../packages/engines/src/voice/wespeaker.t
 import { TEST_UPDATE_FEED } from "../src/shared/updates.ts";
 import { signingIdentity, utf8TextEncoding } from "./signing.mjs";
 import { stageDicowApp } from "./dicow-worker.mjs";
+import { signLiveApp, stageLiveApp } from "./live-worker.mjs";
+import { copySpeechNotices, speechArchive, speechFile } from "./speech-archive.mjs";
 import { stageTranscribeApp } from "./transcribe-worker.mjs";
 import { checkUpdateFiles, writeUpdateFiles } from "./update-files.mjs";
 
@@ -189,28 +195,6 @@ const timestamp = release ? "--timestamp" : "--timestamp=none";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-/** The pinned speech.cpp archive, from the cache or downloaded once and checked. */
-async function speechArchive() {
-  const { archive } = SPEECH_CPP_RUNTIME;
-  const path = join(cache, "speech.cpp", basename(new URL(archive.url).pathname));
-  if (existsSync(path) && sha256(readFileSync(path)) === archive.sha256) return path;
-  mkdirSync(dirname(path), { recursive: true });
-  console.log(`downloading ${archive.url}`);
-  const response = await fetch(archive.url);
-  if (!response.ok || response.body === null) {
-    throw new Error(`${archive.url}: HTTP ${response.status}`);
-  }
-  const partial = `${path}.partial`;
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(partial));
-  const bytes = readFileSync(partial);
-  if (bytes.byteLength !== archive.sizeBytes || sha256(bytes) !== archive.sha256) {
-    rmSync(partial, { force: true });
-    throw new Error(`${archive.url} does not match its pinned size and sha256`);
-  }
-  renameSync(partial, path);
-  return path;
-}
-
 const speechInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -245,26 +229,12 @@ const speechInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
  * minimal app bundle, with its MIT license and third-party notices.
  */
 async function stageSpeechApp() {
-  const archive = await speechArchive();
-  const executable = execFileSync("unzip", ["-p", archive, SPEECH_CPP_RUNTIME.executable.name], {
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  if (sha256(executable) !== SPEECH_CPP_RUNTIME.executable.sha256) {
-    throw new Error(`${SPEECH_CPP_RUNTIME.executable.name} in ${archive} is not the pinned one`);
-  }
+  const executable = speechFile(await speechArchive(cache), SPEECH_CPP_RUNTIME.executable);
   mkdirSync(`${speechApp}/Contents/MacOS`, { recursive: true });
   writeFileSync(`${speechApp}/Contents/MacOS/speech`, executable);
   chmodSync(`${speechApp}/Contents/MacOS/speech`, 0o755);
   writeFileSync(`${speechApp}/Contents/Info.plist`, speechInfoPlist);
-  for (const notice of SPEECH_CPP_RUNTIME.notices) {
-    const from = `${app}build/speech/${notice.file}`;
-    if (sha256(readFileSync(from)) !== notice.sha256) {
-      throw new Error(`${from} differs from ${notice.source}`);
-    }
-    const to = `${speechApp}/Contents/Resources/${notice.file}`;
-    mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(from, to);
-  }
+  copySpeechNotices(`${speechApp}/Contents/Resources`);
 }
 
 /** The pinned llama.cpp archive, from the cache or downloaded once and checked. */
@@ -720,6 +690,14 @@ run("codesign", [
   identity.sign,
   speechApp,
 ]);
+
+// Sondine's live worker (ADR 068), on the same archive's library.
+signLiveApp(await stageLiveApp({ stage, cache }), {
+  sign: identity.sign,
+  timestamp,
+  run,
+  hardened: !adHoc,
+});
 
 const transcribeApp = stageTranscribeApp({ stage, cache });
 // The identifier comes from the bundle's Info.plist (app.sondine.transcribe).

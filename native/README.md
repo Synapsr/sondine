@@ -187,7 +187,10 @@ sondine-audio serve --socket <path> --data <dir> [--models <dir>] [--drain-inter
 - `--hal fake` runs on `FakeAudioHardware` with fake permissions and power: no hardware is
   touched and nothing can prompt. Tests and smoke runs use it. In `serve`, a
   `FakeSignalDriver` feeds every started IOProc 20 ms blocks of quiet noise with a tone one
-  second in four, so the spool, the gate and health run end to end.
+  second in four, so the spool, the gate and health run end to end. With
+  `SONDINE_FAKE_SOUNDS=<dir>`, it plays recordings instead (16 kHz mono PCM16): `mic.pcm` to
+  the microphone, `call.pcm` from a fake Zoom call, once the folder holds a file `go`
+  (`apps/desktop/scripts/ux/live-voices.ts`, the whole app on a recorded meeting).
 - Listeners on an object Core Audio has dropped (a process that exited, an unplugged device,
   a coreaudiod restart) are discarded, not removed: removing them only logs "no object with
   given ID".
@@ -278,9 +281,35 @@ Whisper 760 ms to 1.2 s (it pads to 30 s); on transcribe.cpp 0.6.0, 2 to
 worker's footprint stays at 110 to 240 MB, the weights (0.5 to 2.4 GB) sit
 in the page cache.
 
-The protocol code both of Sondine's own workers share (JSON lines out, flat
+The protocol code Sondine's own workers share (JSON lines out, flat
 JSON objects in, base64 PCM16 chunks, stdin read line by line) lives in
 `worker-common/worker-io.c`, compiled into each.
+
+## Live worker (`live-worker/`)
+
+`sondine-live` says who is speaking as it is said (ADR 068): a small C++
+program on `libspeech.3.dylib`, the library of the very archive Sondine
+Speech.app's executable comes from (pinned by sha256,
+`packages/engines/src/speech-cpp/runtime.ts`), whose streaming diarizer that
+executable does not offer. One process, one stream per conversation:
+
+```jsonl
+→ {"type":"chunk","id":"s1","seq":0,"pcm":"<base64 PCM16, 16 kHz>"}
+← {"type":"heard","id":"s1","seq":0,"settled":3.4,"segments":[[0.4,2.1,0]],"speaking":[[2.9,1]]}
+→ {"type":"cancel","id":"s1"}
+```
+
+`segments` are final, as `[start, end, voice]`; `speaking` says who talks past
+`settled`. What it knows of a voice lives in its memory only: `cancel`
+drops a stream's, the end of stdin ends the process.
+
+```bash
+pnpm --filter @sondine/desktop build:live   # fetches the pinned archive into <cache> if needed, builds, stages
+                                            # and signs build/stage/Sondine Live.app
+```
+
+Packaged, it is `Contents/Helpers/Sondine Live.app`, with the speech app's
+entitlements: App Sandbox, the models folder read-only, no network.
 
 ## DiCoW worker (`dicow-worker/`)
 

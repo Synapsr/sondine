@@ -16,6 +16,7 @@ describe("what the person is doing now (ADR 067)", () => {
     expect(busy.now()).toBe("dictation");
     calling = true;
     expect(busy.now()).toBe("call");
+    expect(busy.dictating()).toBe(true);
   });
 
   it("takes a probe that throws for nothing going on", () => {

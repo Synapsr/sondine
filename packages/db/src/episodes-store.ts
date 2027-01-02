@@ -12,6 +12,7 @@ import {
   enqueueAnalysisJob,
   type EnqueueOutcome,
 } from "./jobs";
+import { LIVE_VOICE_GLOB, liveVoiceOf } from "./live-voice";
 import { episodesWithoutText } from "./privacy-policy";
 import { bumpInputGeneration, currentRunId, retireRun } from "./publish";
 import { int, intOrNull, num, oneOfValues, str, strOrNull, type Row } from "./rows";
@@ -894,12 +895,16 @@ export interface EpisodeSummaryRow {
   readonly keptAtMs: number | null;
 }
 
+/** A live run whose voices were told apart (ADR 068): without them, its speakers are only the sides. */
+const voicesToldApart = (runId: string) =>
+  `EXISTS (SELECT 1 FROM episode_speakers lv WHERE lv.run_id = ${runId} AND lv.label GLOB '${LIVE_VOICE_GLOB}')`;
+
 /** The columns `toSummary` reads, over `episodes e`. */
 export const summaryColumns = `e.id, e.state, ${endingSql("e")} AS ending, e.context, e.size, e.size_state, e.analysis_state,
   e.started_at_ms, e.ended_at_ms, e.voiced_ms, e.page_key,
   (SELECT s.text FROM segments s WHERE s.episode_id = e.id ORDER BY s.start_ms, s.seq LIMIT 1) AS first_text,
   (SELECT count(*) FROM episode_speakers sp JOIN episode_analysis ea ON ea.run_id = sp.run_id
-     WHERE ea.episode_id = e.id AND ea.stage = 'asr') AS speaker_count,
+     WHERE ea.episode_id = e.id AND (ea.stage = 'asr' OR (ea.stage = 'asr_live' AND ${voicesToldApart("ea.run_id")}))) AS speaker_count,
   (EXISTS (SELECT 1 FROM episode_analysis ea WHERE ea.episode_id = e.id AND ea.stage = 'asr_live')
    AND NOT EXISTS (SELECT 1 FROM episode_analysis ea
      WHERE ea.episode_id = e.id AND ea.stage = 'asr')) AS live,
@@ -1101,6 +1106,20 @@ export interface EpisodeDetail {
   } | null;
 }
 
+/**
+ * The speakers of the text shown: the final transcript's, or the live text's
+ * once voices are told apart in it (ADR 068); none before.
+ */
+function loadShownSpeakers(db: Database, episodeId: number, runId: number | null): RunSpeaker[] {
+  if (runId !== null) return loadRunSpeakers(db, runId);
+  const live = db
+    .statement("SELECT run_id FROM episode_analysis WHERE episode_id = ? AND stage = 'asr_live'")
+    .get(episodeId);
+  if (live === undefined) return [];
+  const speakers = loadRunSpeakers(db, int(live, "run_id"));
+  return speakers.some((speaker) => liveVoiceOf(speaker.label) !== null) ? speakers : [];
+}
+
 export function getEpisodeDetail(db: Database, episodeId: number): EpisodeDetail | null {
   const row = db
     .statement(`SELECT ${summaryColumns} FROM episodes e WHERE e.id = ?`)
@@ -1128,7 +1147,7 @@ export function getEpisodeDetail(db: Database, episodeId: number): EpisodeDetail
     )
     .get(episodeId);
   const runId = current === undefined ? null : int(current, "run_id");
-  const speakers = runId === null ? [] : loadRunSpeakers(db, runId);
+  const speakers = loadShownSpeakers(db, episodeId, runId);
   const segments = db
     .statement(
       `SELECT s.id, s.track_run_id, s.start_ms, s.end_ms, s.speaker_label, s.text, s.lang,

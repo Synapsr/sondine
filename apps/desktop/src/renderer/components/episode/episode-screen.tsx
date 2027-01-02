@@ -423,9 +423,11 @@ function EpisodeAside({ detail }: { detail: EpisodeDetail }) {
           };
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-m gap-y-xs">
-      {/* A video's or a dictation's voices are never named (ADR 012): its mark is in the line above. */}
-      {!detail.recognized &&
-      (episode.context === "media" || episode.context === "dictation") ? null : (
+      {/* A video's or a dictation's voices are never named (ADR 012): its mark is in the line above.
+          Nor are live ones (ADR 068): the final transcript tells them apart anew. */}
+      {episode.live ||
+      (!detail.recognized &&
+        (episode.context === "media" || episode.context === "dictation")) ? null : (
         <span className="flex items-center gap-xxs">
           <VoiceBadges detail={detail} />
           {detail.speakers.some(
@@ -572,7 +574,7 @@ function Untranscribed({ detail, status }: { detail: EpisodeDetail; status: Stat
                 : detail.requested
                   ? m.episode_requested_first()
                   : pass?.kind === "waiting" && pass.retryAtMs !== null
-                    ? finalPassWords(pass, false).text
+                    ? finalPassWords(pass, null).text
                     : behind
                       ? m.episode_waiting_other_running()
                       : reason === null
