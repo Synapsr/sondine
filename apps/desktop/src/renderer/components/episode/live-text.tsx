@@ -18,7 +18,6 @@ import type { Voice } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import {
   liveParagraphs,
-  readsTheSame,
   sentenceKey,
   writtenParagraphs,
   type Paragraph,
@@ -113,31 +112,7 @@ export function LiveText({
   );
 }
 
-interface LiveParagraphProps extends Pick<LiveTextProps, "register" | "onPlay" | "onKey"> {
-  paragraph: Paragraph;
-  segments: readonly TranscriptSegment[];
-  episodeStart: number;
-  playing: number;
-  currentMatch: number;
-  /** The words being said, where they end this paragraph; empty elsewhere. */
-  saying: string;
-}
-
-/** The text arrives whole, under new ids, at each new sentence: most of it did not change. */
-function looksTheSame(a: LiveParagraphProps, b: LiveParagraphProps): boolean {
-  return (
-    a.saying === b.saying &&
-    a.playing === b.playing &&
-    a.currentMatch === b.currentMatch &&
-    a.episodeStart === b.episodeStart &&
-    a.register === b.register &&
-    a.onPlay === b.onPlay &&
-    a.onKey === b.onKey &&
-    readsTheSame(a.paragraph, a.segments, b.paragraph, b.segments)
-  );
-}
-
-/** One paragraph, drawn again only when something in it changes. */
+/** One paragraph, drawn again only when something in it changes: an hour of text holds hundreds. */
 const LiveParagraph = memo(function LiveParagraph({
   paragraph,
   segments,
@@ -148,7 +123,15 @@ const LiveParagraph = memo(function LiveParagraph({
   register,
   onPlay,
   onKey,
-}: LiveParagraphProps) {
+}: {
+  paragraph: Paragraph;
+  segments: readonly TranscriptSegment[];
+  episodeStart: number;
+  playing: number;
+  currentMatch: number;
+  /** The words being said, where they end this paragraph; empty elsewhere. */
+  saying: string;
+} & Pick<LiveTextProps, "register" | "onPlay" | "onKey">) {
   return (
     <li
       className={cn(
@@ -176,6 +159,7 @@ const LiveParagraph = memo(function LiveParagraph({
               {/* A span, not a button: a sentence wraps inside its paragraph like text. */}
               <span
                 ref={(element) => register(index, element)}
+                data-segment-id={segment.id}
                 role="button"
                 tabIndex={0}
                 aria-current={index === playing ? "time" : undefined}
@@ -224,7 +208,7 @@ const LiveParagraph = memo(function LiveParagraph({
       </p>
     </li>
   );
-}, looksTheSame);
+});
 
 function Time({
   atMs,

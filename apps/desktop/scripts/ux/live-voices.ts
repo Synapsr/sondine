@@ -222,7 +222,7 @@ try {
         const p = li.querySelector("p");
         return [
           li.querySelector(".font-medium.text-body-s")?.textContent ?? null,
-          [...(p?.querySelectorAll("[role=button]") ?? [])].map((s) => s.textContent).join(" "),
+          [...(p?.querySelectorAll("[data-segment-id]") ?? [])].map((s) => s.textContent).join(" "),
           p?.querySelector(".chat-shimmer")?.textContent ?? "",
         ];
       });

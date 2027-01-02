@@ -1,7 +1,7 @@
 import type { TranscriptSegment } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import type { Voice } from "../../lib/voices";
-import { liveParagraphs, readsTheSame, writtenParagraphs, type Saying } from "./live-view";
+import { liveParagraphs, writtenParagraphs, type Saying } from "./live-view";
 
 const START = Date.UTC(2027, 0, 1, 10);
 
@@ -69,27 +69,6 @@ describe("the live text's paragraphs", () => {
       writtenParagraphs(segments, voices).map(({ key }) => key);
     const again = talk.map((segment) => ({ ...segment, id: segment.id + 100 }));
     expect(keys([...again, sentence(104, 9, "live/v1")]).slice(0, 2)).toEqual(keys(talk));
-  });
-
-  it("draws again only the paragraphs that changed", () => {
-    const again = [
-      ...talk.map((segment) => ({ ...segment, id: segment.id + 100, highlights: [] })),
-      sentence(104, 9, "live/v2"),
-    ];
-    const before = writtenParagraphs(talk, voices);
-    const after = writtenParagraphs(again, voices);
-    const same = before.map((paragraph, at) => {
-      const next = after[at];
-      return next !== undefined && readsTheSame(paragraph, talk, next, again);
-    });
-    expect(same).toEqual([true, false]);
-    const corrected = again.map((segment, at) =>
-      at === 1 ? { ...segment, text: "Oui." } : segment,
-    );
-    const [first] = writtenParagraphs(corrected, voices);
-    const [old] = before;
-    if (first === undefined || old === undefined) throw new Error("no paragraph");
-    expect(readsTheSame(old, talk, first, corrected)).toBe(false);
   });
 
   it("is cut at the pauses, without voices, where nobody is told apart", () => {
