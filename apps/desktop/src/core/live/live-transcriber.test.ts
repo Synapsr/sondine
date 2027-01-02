@@ -604,6 +604,20 @@ describe("near-live text with its voices", () => {
     expect(voices?.turns(episodeId)).toEqual([]);
   });
 
+  it("asks the diarizer nothing more of a conversation once its text is out", async () => {
+    boot.chunks(app, 0, 30);
+    boot.region(app, 2, 12);
+    talks.set(app.trackRunId, [[2, 6, 0]]);
+    const episodeId = open("call", 30);
+    const transcriber = live();
+    await look(transcriber);
+    const fed = [...diarizer.fed];
+    temp.db.statement("UPDATE episodes SET state = 'closed', ended_at_ms = ?").run(clock);
+    await look(transcriber);
+    expect(voices?.turns(episodeId)).toEqual([]);
+    expect([...diarizer.fed]).toEqual(fed);
+  });
+
   it("says whose sentence is being said, once its voice is known", async () => {
     boot.chunks(app, 0, 30);
     boot.region(app, 2, null);

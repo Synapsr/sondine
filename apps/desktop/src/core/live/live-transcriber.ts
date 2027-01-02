@@ -301,7 +301,6 @@ export class LiveTranscriber {
         continue;
       }
       const { units, target, waiting } = this.plan(input, watermarks);
-      if (target !== null) targets.push(target);
       for (const unit of units) kept.add(unit.key);
       const ready = units.filter((unit) => isReady(unit, input, watermarks));
       for (const unit of ready.toSorted((a, b) => b.sampleStart - a.sampleStart)) {
@@ -339,7 +338,7 @@ export class LiveTranscriber {
       ) {
         // Its last live text is out: the final pass takes it from here.
         this.drop(episodeId);
-      }
+      } else if (target !== null) targets.push(target);
     }
     if (this.demandOnly) this.deps.voices?.rest();
     else this.deps.voices?.follow(targets);
